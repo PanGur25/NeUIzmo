@@ -37,6 +37,8 @@ This makes `build\neuizmo.exe`. The example needs OpenGL 3.3. Its look is the te
 | `Ctrl` | Snap to a step while held |
 | `Esc` | Cancel the drag |
 
+A cell of the grid is 1 unit. When the camera goes away, cells of 10 and then 100 units take over, as in Blender.
+
 ## What is where
 
 | Folder | What it is |

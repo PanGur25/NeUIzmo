@@ -42,6 +42,7 @@
     F(void, UseProgram, (unsigned program)) \
     F(int, GetUniformLocation, (unsigned program, const char *name)) \
     F(void, Uniform1f, (int place, float x)) \
+    F(void, Uniform2f, (int place, float x, float y)) \
     F(void, Uniform3f, (int place, float x, float y, float z)) \
     F(void, UniformMatrix4fv, (int place, int count, unsigned char transpose, const float *m)) \
     F(void, GenVertexArrays, (int count, unsigned *arrays)) \
