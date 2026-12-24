@@ -48,6 +48,8 @@ build.bat
 | `_Documents` | Опис елементів |
 | `libs` | Готові копії Neuklear і Winzigizmo, див. [libs/README.md](libs/README.md) |
 
+Зміни записано в [журналі змін](_Documents/CHANGELOG.ukr.md).
+
 ## Ліцензія
 
 На вибір: суспільне надбання ([Unlicense](https://unlicense.org)) або Boost Software License 1.0.

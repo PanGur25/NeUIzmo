@@ -26,12 +26,22 @@ static void camera_reset(camera *c)
     c->target = vec(0, 0.3f, 0);
 }
 
+/* In the left-handed system Z goes the other way: away from the viewer, if X goes to the right */
 static void camera_directions(camera *c)
 {
     float cy = cosf(c->yaw), sy = sinf(c->yaw), cp = cosf(c->pitch), sp = sinf(c->pitch);
-    c->back = vec(sy * cp, sp, cy * cp);
-    c->right = vec(cy, 0, -sy);
-    c->up = vec(-sy * sp, cp, -cy * sp);
+    float z = c->left_handed ? -1.0f : 1.0f;
+    c->back = vec(sy * cp, sp, z * cy * cp);
+    c->right = vec(cy, 0, -z * sy);
+    c->up = vec(-sy * sp, cp, -z * cy * sp);
+}
+
+/* The target goes to the other side together with Z, so the camera does not jump */
+static void camera_set_left_handed(camera *c, int left_handed)
+{
+    if (c->left_handed == left_handed) return;
+    c->left_handed = left_handed;
+    c->target.z = -c->target.z;
 }
 
 static void camera_turn(camera *c, float yaw, float pitch)
@@ -96,7 +106,7 @@ static void camera_update(camera *c, float aspect)
         c->proj[14] = c->endless ? -2 * n : -2 * f * n / (f - n);
     }
     c->proj[0] = c->proj[5] / aspect;
-    if (c->left_handed) /* Z of the view goes the other way, the picture is the same */
+    if (c->left_handed) /* Z of the view goes the other way too, as in Direct3D */
         for (i = 0; i < 4; ++i) {
             c->view[i * 4 + 2] = -c->view[i * 4 + 2];
             c->proj[8 + i] = -c->proj[8 + i];

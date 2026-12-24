@@ -37,10 +37,10 @@ static void axes_look_from(camera *c, int ball)
     static const float yaw[6] = { 90, 0, 0, -90, 0, 180 };
     int pass;
     for (pass = 0; pass < 2; ++pass, ball = (ball + 3) % 6) {
-        int vertical = ball % 3 == 1;
+        int vertical = ball % 3 == 1, side = c->left_handed && ball % 3 == 2 ? (ball + 3) % 6 : ball;
         c->to_pitch = vertical ? (ball < 3 ? RAD(90) : -RAD(90)) : 0;
         /* From above and below: turned to the nearest side */
-        c->to_yaw = vertical ? RAD(90) * floorf(c->yaw / RAD(90) + 0.5f) : RAD(yaw[ball]);
+        c->to_yaw = vertical ? RAD(90) * floorf(c->yaw / RAD(90) + 0.5f) : RAD(yaw[side]);
         c->turning = 1;
         if (fabsf(remainderf(c->to_yaw - c->yaw, 2 * DEMO_PI)) + fabsf(c->to_pitch - c->pitch) > 0.01f) return;
     }

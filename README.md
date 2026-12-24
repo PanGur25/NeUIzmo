@@ -48,6 +48,8 @@ A cell of the grid is 1 unit. When the camera goes away, cells of 10 and then 10
 | `_Documents` | The description of the widgets |
 | `libs` | Ready copies of Neuklear and Winzigizmo, see [libs/README.md](libs/README.md) |
 
+The changes are in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 Your choice: public domain ([Unlicense](https://unlicense.org)) or the Boost Software License 1.0.

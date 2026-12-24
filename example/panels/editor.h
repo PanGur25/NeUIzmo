@@ -51,8 +51,8 @@ static void draw_camera(struct nk_context *ctx, camera *cam, float speed)
     nk_layout_row_dynamic(ctx, row, 2);
     if (nk_option_label(ctx, "Perspective", !cam->ortho)) cam->ortho = 0;
     if (nk_option_label(ctx, "Orthographic", cam->ortho)) cam->ortho = 1;
-    if (nk_option_label(ctx, "Right-handed", !cam->left_handed)) cam->left_handed = 0;
-    if (nk_option_label(ctx, "Left-handed", cam->left_handed)) cam->left_handed = 1;
+    if (nk_option_label(ctx, "Right-handed", !cam->left_handed)) camera_set_left_handed(cam, 0);
+    if (nk_option_label(ctx, "Left-handed", cam->left_handed)) camera_set_left_handed(cam, 1);
     nk_layout_row_dynamic(ctx, row, 1);
     nk_property_float(ctx, "#Fov", 10, &fov, 120, 1, 0.2f);
     if (fov != before) cam->fov = RAD(fov);
