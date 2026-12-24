@@ -23,8 +23,11 @@ On Windows with MSVC:
 build.bat
 ```
 
-This makes `build\neuizmo.exe`. The example needs OpenGL 3.3. Its look is the text file
-`build\styles\renaissance.txt`, you can change it.
+This makes `build\neuizmo.exe`. The example needs OpenGL 3.3. Its look is the style sheet
+`build\styles\renaissance.nks`, a text file that you can change. The language is described in
+[Neuklear](https://github.com/PanGur25/Neuklear/blob/main/resource/styles/README.md).
+
+`debug\test.bat` builds and runs the test of the example. It opens no window.
 
 | Key | What it does |
 |---|---|
@@ -45,6 +48,7 @@ A cell of the grid is 1 unit. When the camera goes away, cells of 10 and then 10
 |---|---|
 | `src` | The bridge between Winzigizmo and Neuklear |
 | `example` | The example: the scene, the camera, drawing with OpenGL, the panels |
+| `debug` | The test of the example |
 | `_Documents` | The description of the widgets |
 | `libs` | Ready copies of Neuklear and Winzigizmo, see [libs/README.md](libs/README.md) |
 

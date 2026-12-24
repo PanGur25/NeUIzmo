@@ -12,7 +12,7 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 :compile
 if not exist build\obj mkdir build\obj
 if not exist build\styles mkdir build\styles
-copy /y libs\neuklear\styles\renaissance.txt build\styles\ >nul || exit /b 1
+copy /y libs\neuklear\styles\renaissance.nks build\styles\ >nul || exit /b 1
 
 set "WZ=libs\winzigizmo\src"
 cl /nologo /std:c11 /O2 /W3 /utf-8 /D_CRT_SECURE_NO_WARNINGS ^

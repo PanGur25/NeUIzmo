@@ -1,0 +1,48 @@
+name: Release
+
+# A tag of a version with something new, such as v1.1.0, becomes a release: the example is built and tested, its part
+# of CHANGELOG.md is the text. A version with fixes only, such as v1.1.1, stays a tag.
+on:
+  push:
+    tags: [ 'v*.*.0' ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: build
+      shell: cmd
+      run: build.bat
+
+    - name: test
+      shell: cmd
+      run: debug\test.bat
+
+    - name: archive
+      shell: bash
+      run: |
+        mkdir -p out/NeUIzmo/licenses
+        cp build/neuizmo.exe out/NeUIzmo/
+        cp -r build/styles out/NeUIzmo/
+        cp LICENSE out/NeUIzmo/LICENSE.txt
+        cp libs/neuklear/LICENSE out/NeUIzmo/licenses/Neuklear.txt
+        cp libs/winzigizmo/LICENSE out/NeUIzmo/licenses/Winzigizmo.txt
+        cd out && 7z a -tzip NeUIzmo-windows-x64.zip NeUIzmo
+
+    - name: release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        version=${GITHUB_REF_NAME#v}
+        awk -v head="## [$version]" '
+          index($0, head) == 1 { found = 1; next }
+          /^## / || /^\[[^]]*\]: / { found = 0 }
+          found' CHANGELOG.md > notes.md
+        test -s notes.md
+        gh release create "$GITHUB_REF_NAME" --verify-tag --title "NeUIzmo $version" --notes-file notes.md out/NeUIzmo-windows-x64.zip

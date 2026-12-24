@@ -36,10 +36,11 @@
  * Single-header ANSI C immediate mode cross-platform GUI library.
  *
  * VERSION:
- *     v4.13.4
+ *     v5.6.1
  *
  * HOMEPAGE:
- *     https://github.com/Immediate-Mode-UI/Nuklear/
+ *     https://github.com/PanGur25/Neuklear
+ *     Nuklear: https://github.com/Immediate-Mode-UI/Nuklear
  *
  * ABOUT:
  *     This is a minimal state immediate mode graphical user interface toolkit
@@ -55,7 +56,7 @@
  *     - Graphical user interface toolkit
  *     - Single header library
  *     - Written in C89 (a.k.a. ANSI C or ISO C90)
- *     - Small codebase (~18kLOC)
+ *     - Small codebase (~35kLOC)
  *     - Focus on portability, efficiency and simplicity
  *     - No dependencies (not even the standard library if not wanted)
  *     - Fully skinnable and customizable
@@ -876,6 +877,7 @@ NK_API void nk_set_display_bounds(struct nk_context *ctx, struct nk_rect bounds)
  * \ref nk_input_caret  | Tells where text is being typed
  * \ref nk_wants_text_input| Tells whether the keyboard belongs to a text field now
  * \ref nk_wants_mouse  | Tells whether the mouse belongs to the interface now
+ * \ref nk_hold_mouse   | Hides the mouse and keeps it in its place while a camera turns
  * \ref nk_input_compose| Shows text that an input method is still working on
  * \ref nk_input_end    | Ends the input mirroring process by calculating state changes. Don't call any `nk_input_xxx` function referenced above after this call
  */
@@ -1105,6 +1107,27 @@ NK_API nk_bool nk_wants_text_input(const struct nk_context*);
  * \param[in] ctx     | Must point to a previously initialized `nk_context` struct
  */
 NK_API nk_bool nk_wants_mouse(const struct nk_context*);
+
+/**
+ * \brief Hides the mouse and keeps it in its place, to turn a camera without an end
+ *
+ * \details
+ * Call it in every frame as long as it is wanted. In the first frame without the call
+ * the mouse is free again, at the place where it was. Meanwhile
+ * `ctx->input.mouse.delta` tells how far it was moved. The backend has to support
+ * `grab` and `ungrab`, as for dragging the number of `nk_property_int`.
+ *
+ * ```c
+ * nk_image(&ctx, view);
+ * if (nk_item_is_pressed(&ctx, NK_BUTTON_RIGHT)) {
+ *     nk_hold_mouse(&ctx);
+ *     turn_camera(ctx.input.mouse.delta);
+ * }
+ * ```
+ *
+ * \param[in] ctx     | Must point to a previously initialized `nk_context` struct
+ */
+NK_API void nk_hold_mouse(struct nk_context*);
 
 /**
  * \brief Shows text at the text cursor that is not part of the text yet
@@ -1866,6 +1889,7 @@ NK_API const struct nk_draw_command* nk__draw_next(const struct nk_draw_command*
  * NK_WINDOW_BACKGROUND        | Always keep window in the background
  * NK_WINDOW_SCALE_LEFT        | Puts window scaler in the left-bottom corner instead right-bottom
  * NK_WINDOW_NO_INPUT          | Prevents window of scaling, moving or getting focus
+ * NK_WINDOW_NO_CANCEL         | Escape does nothing to the window itself, see \ref nk_cancel
  *
  * # nk_collapse_states
  * State           | Description
@@ -1885,7 +1909,8 @@ enum nk_panel_flags {
     NK_WINDOW_SCROLL_AUTO_HIDE  = NK_FLAG(7),
     NK_WINDOW_BACKGROUND        = NK_FLAG(8),
     NK_WINDOW_SCALE_LEFT        = NK_FLAG(9),
-    NK_WINDOW_NO_INPUT          = NK_FLAG(10)
+    NK_WINDOW_NO_INPUT          = NK_FLAG(10),
+    NK_WINDOW_NO_CANCEL         = NK_FLAG(18) /* 11 to 17 are used inside */
 };
 
 /**
@@ -2764,6 +2789,7 @@ NK_API void nk_rule_horizontal(struct nk_context *ctx, struct nk_color color, nk
  * \ref nk_layout_reset_min_row_height          | Resets the currently used minimum row height to font height
  * \ref nk_layout_widget_bounds                 | Calculates current width a static layout row can fit inside a window
  * \ref nk_layout_ratio_from_pixel              | Utility functions to calculate window ratio from pixel size
+ * \ref nk_layout_free_height                   | How much room is left down to the edge of the window, group, popup or docked panel
  * \ref nk_layout_row_dynamic                   | Current layout is divided into n same sized growing columns
  * \ref nk_layout_row_static                    | Current layout is divided into n same fixed sized columns
  * \ref nk_layout_row_begin                     | Starts a new row with given height and number of columns
@@ -2824,6 +2850,30 @@ NK_API void nk_layout_set_min_row_height(struct nk_context*, float height);
  * \param[in] ctx     | Must point to an previously initialized `nk_context` struct after call `nk_begin_xxx`
  */
 NK_API void nk_layout_reset_min_row_height(struct nk_context*);
+
+/**
+ * \brief The height of a row that fills everything down to the edge
+ *
+ * \details
+ * For the current window, group, popup or docked panel. A list that takes all the room
+ * above one row of buttons:
+ *
+ * ```c
+ * nk_layout_row_dynamic(ctx, nk_layout_free_height(ctx, 1, 30), 1);
+ * if (nk_group_begin(ctx, "List", 0)) { ... nk_group_end(ctx); }
+ * nk_layout_row_dynamic(ctx, 30, 2);
+ * ```
+ *
+ * The spaces between the rows are counted, so there is no scrollbar. In a panel that
+ * grows with its content it is the room up to the largest height.
+ *
+ * \param[in] rows    So many rows come under it, 0 if it is the last one
+ * \param[in] height  The height of each of them; 0 is the standard height
+ *
+ * \returns 0 if there is no room. A row of that height has the standard height, then
+ *          the panel can be scrolled.
+ */
+NK_API float nk_layout_free_height(const struct nk_context*, int rows, float height);
 
 /**
  * \brief Returns the width of the next row allocate by one of the layouting functions
@@ -3684,6 +3734,57 @@ NK_API float nk_widget_height(const struct nk_context*);
 NK_API nk_bool nk_widget_is_hovered(const struct nk_context*);
 NK_API nk_bool nk_widget_is_mouse_clicked(const struct nk_context*, enum nk_buttons);
 NK_API nk_bool nk_widget_has_mouse_click_down(const struct nk_context*, enum nk_buttons, nk_bool down);
+/**
+ * \brief Whether the user has just finished changing the value of the last element
+ *
+ * \details
+ * True in one frame for the whole drag of a slider or everything that was typed into a
+ * field: the right moment to save the value or to add one step for undo.
+ *
+ * ```c
+ * nk_slider_float(ctx, 0, &volume, 1, 0.01f);
+ * if (nk_widget_edit_finished(ctx)) add_undo_step();
+ * ```
+ *
+ * A drag ends when the mouse button goes up. Typing ends with Enter, except where it makes
+ * a new line, or when the field or its window is left. Everything else is finished at once:
+ * a step with the arrows, a checkbox, a choice in `nk_combo`. Changes made by the program
+ * do not count. An element that is not built any more cannot tell that it was changed.
+ */
+NK_API nk_bool nk_widget_edit_finished(const struct nk_context*);
+/**
+ * \brief Whether the mouse is over the last element and belongs to it
+ *
+ * \details
+ * The same for every element, also for an own one that has only called `nk_widget`; after
+ * `nk_group_end` it means the whole group. `nk_widget_is_hovered` asks about the next one.
+ *
+ * ```c
+ * nk_image(ctx, view);
+ * if (nk_item_is_hovered(ctx)) zoom(ctx->input.mouse.scroll_delta.y);
+ * ```
+ *
+ * False for a disabled element, under another window, and as long as a list, menu or
+ * popup of this window is open: also in the frame in which a click closes it, and until
+ * the button of that click is up again.
+ */
+NK_API nk_bool nk_item_is_hovered(const struct nk_context*);
+/**
+ * \brief Whether a mouse button is held down that was pressed on the last element
+ *
+ * \details
+ * It stays true wherever the mouse goes, until the button is up. The click itself is
+ * `nk_item_is_hovered(ctx) && nk_input_is_mouse_pressed(&ctx->input, button)`.
+ */
+NK_API nk_bool nk_item_is_pressed(const struct nk_context*, enum nk_buttons);
+/**
+ * \brief Whether the user has changed the last value in this frame
+ *
+ * \details
+ * During a drag or while typing in every frame with a new value, at the end of it ask
+ * `nk_widget_edit_finished`. Changes made by the program do not count.
+ */
+NK_API nk_bool nk_item_is_changed(const struct nk_context*);
 NK_API void nk_spacing(struct nk_context*, int cols);
 NK_API void nk_widget_disable_begin(struct nk_context* ctx);
 NK_API void nk_widget_disable_end(struct nk_context* ctx);
@@ -3709,6 +3810,9 @@ NK_API void nk_text(struct nk_context*, const char*, int, nk_flags);
 NK_API void nk_text_colored(struct nk_context*, const char*, int, nk_flags, struct nk_color);
 NK_API void nk_text_wrap(struct nk_context*, const char*, int);
 NK_API void nk_text_wrap_colored(struct nk_context*, const char*, int, struct nk_color);
+/** The height a row needs, so that nk_text_wrap() has room for all lines in this width:
+ * nk_layout_row_dynamic(ctx, nk_text_wrap_height(ctx, text, len, width), 1) */
+NK_API float nk_text_wrap_height(const struct nk_context*, const char*, int, float width);
 NK_API void nk_label(struct nk_context*, const char*, nk_flags align);
 NK_API void nk_label_colored(struct nk_context*, const char*, nk_flags align, struct nk_color);
 NK_API void nk_label_wrap(struct nk_context*, const char*);
@@ -3868,7 +3972,7 @@ NK_API void nk_triangle_from_direction(struct nk_vec2 *result, struct nk_rect r,
  * One element of the active window has the focus: the keyboard and the gamepad work
  * with it. A frame shows which one, but only after they were used: a click with the
  * mouse hides it. While it is hidden only Tab and the gamepad do something, so arrows,
- * Enter and Space are free for the program.
+ * Enter and Space are free for the program; \ref nk_focus_default takes Enter for a button.
  *
  * Keyboard             | Gamepad           | Meaning
  * ---------------------|-------------------|------------------------------------------
@@ -3876,7 +3980,7 @@ NK_API void nk_triangle_from_direction(struct nk_vec2 *result, struct nk_rect r,
  * arrows               | cross, left stick | the nearest neighbour on that side
  * left, right          | the same          | change a slider, knob, number; open a tree
  * Enter, Space         | lower button      | press, open, start typing
- * Escape               | right button      | close a list or menu, stop typing
+ * Escape               | right button      | one step back, see \ref nk_cancel
  * Shift+F10            | left button       | the menu of the right mouse button
  * Ctrl+Tab             | shoulders         | another window
  *
@@ -3950,6 +4054,59 @@ NK_API nk_bool nk_focus_adjust(struct nk_context*, nk_bool pressed, int *x, int 
  *                has the focus; if there is no such element, nothing has.
  */
 NK_API void nk_focus_set(struct nk_context*, nk_hash id);
+
+/**
+ * \brief Makes Enter press a button of the current window without a frame around it
+ *
+ * \details
+ * The main answer of a question or a form. Call it in every frame before the button:
+ *
+ * ```c
+ * nk_focus_default(ctx, nk_id(ctx, "Save"));
+ * // [...]
+ * if (nk_button_label(ctx, "Save")) save();
+ * ```
+ *
+ * It works while the window is the active one, also when the mouse has chosen something
+ * else in it and while somebody types into a field with one line. Whoever has a use for
+ * Enter comes first: the element with the frame, an open list, menu or popup, a number, a
+ * field with several lines or with `NK_EDIT_SIG_ENTER`. If the button is scrolled away,
+ * Enter shows it first. A popup can have a button of its own.
+ *
+ * \param[in] id  The number of the button, see \ref nk_id
+ */
+NK_API void nk_focus_default(struct nk_context*, nk_hash id);
+
+/* ===============================================================
+ *
+ *                             CANCEL
+ *
+ * ===============================================================*/
+/**
+ * \brief Whether Escape or the right button of the gamepad is meant for this place
+ *
+ * \details
+ * One press does one thing and ends only what is on top: first typing or changing a value,
+ * then a list, a menu or a popup, then the window. The first ones do it by themselves, and
+ * a popup with `NK_WINDOW_CLOSABLE` closes as with the button in its title. Ask here for
+ * your own answers "Cancel" and "Close":
+ *
+ * ```c
+ * if (nk_popup_begin(ctx, NK_POPUP_STATIC, "Delete?", 0, bounds)) {
+ *     if (nk_button_label(ctx, "Cancel") || nk_cancel(ctx)) nk_popup_close(ctx);
+ *     nk_popup_end(ctx);
+ * }
+ * ```
+ *
+ * Between `nk_begin` and `nk_end` it works only while that window is the active one,
+ * and not while a popup of it is open. After all windows it tells whether nobody else
+ * has wanted the key. Whoever gets `nk_true` has used up the press, all others get
+ * `nk_false`. Windows are never closed without being asked.
+ *
+ * A window with the flag `NK_WINDOW_NO_CANCEL` never gets it, also not the module inside
+ * of it; fields and lists still do. After `nk_focus_enable(ctx, nk_false)` nobody does.
+ */
+NK_API nk_bool nk_cancel(struct nk_context*);
 
 /* ===============================================================
  *
@@ -5084,7 +5241,7 @@ struct nk_clipboard {
 struct nk_text_undo_record {
    int where;
    short insert_length;
-   short delete_length;
+   int delete_length; /**< no limit: a pasted text can be long */
    short char_storage;
 };
 
@@ -6320,6 +6477,178 @@ NK_API const char *nk_style_choice_name(enum nk_style_value_type, int choice);
 NK_API int nk_style_get_choice(const struct nk_style_value*); /* -1: none of them */
 NK_API void nk_style_set_choice(const struct nk_style_value*, int choice);
 
+/* ===============================================================
+ *
+ *                          STYLE SHEET
+ *
+ * ===============================================================*/
+/* The look of the interface in a short language for people; files with it end
+ * with ".nks". A sheet has only what differs from its base:
+ *
+ *     style "Space dark"
+ *     base  renaissance            // or classic, the look in the code
+ *
+ *     colors {
+ *         accent  #3f6fb5
+ *         line    lighter(panel, 5%)
+ *     }
+ *     button {
+ *         background  panel        // for all states ...
+ *         hover       accent       // ... and for one of them
+ *         border      1 line       // width, color or both
+ *         padding     2
+ *     }
+ *     menu_button like button {    // a button with some differences
+ *         border  0
+ *     }
+ *     program space {              // values of the program, see nk_style_own
+ *         axis_x  #e05050
+ *     }
+ *
+ * The order of the lines has no meaning: a name for one state is stronger than
+ * one for all of them, a single part stronger than a group such as "buttons",
+ * "scrollbars" or "panels". A color is #rrggbb, #rrggbbaa, "transparent", a
+ * name, the color of an element such as button.hover, or one of lighter(),
+ * darker() and alpha() of these. The whole description is in
+ * resource/styles/README.md. */
+
+/* Where the text of a base comes from, for example from a file. It has to stay
+ * where it is until the call that asked for it is over. "classic" is never asked
+ * for. Return 0 if there is no such style. */
+struct nk_style_bases {
+    nk_handle userdata;
+    const char *(*find)(nk_handle userdata, const char *name, nk_size *len);
+};
+
+/* What is wrong with a sheet. "line" is 0 when there is nothing to say. */
+struct nk_style_report {
+    int line;
+    char file[64];      /* the base that has the line, "" for the text itself */
+    char message[128];  /* such as: there is no color "pannel" */
+};
+
+/* Replaces the whole style by a sheet or by a text of nk_style_save(). If
+ * something is wrong the style stays as it is, nk_false is returned and the
+ * report tells the line. A name that nobody knows is no error: the line is left
+ * out, and the report tells about the first one. "bases" and the report can be
+ * 0. Call it between two frames. */
+NK_API nk_bool nk_style_load_sheet(struct nk_context*, const char *text, nk_size len,
+    const struct nk_style_bases*, struct nk_style_report*);
+
+/* Writes the present style as a sheet: what differs from "base", which is 0 for
+ * the classic look. Returns the length like nk_style_save(), 0 if the base
+ * cannot be read. */
+NK_API nk_size nk_style_save_sheet(struct nk_context*, const char *name,
+    const char *base, const struct nk_style_bases*, char *text, nk_size size);
+
+/* Makes a sheet out of a text of nk_style_save(). Lines of the program and the
+ * comments above them are kept. */
+NK_API nk_size nk_style_convert(const char *old_text, nk_size len, const char *name,
+    const char *base, const struct nk_style_bases*, char *text, nk_size size);
+
+/* The sheet of the classic look, with all colors that it is made of. */
+NK_API nk_size nk_style_classic_sheet(char *text, nk_size size);
+
+/* ------------------------------------------------------- changing a sheet */
+/* One line of a text, without touching the others. The name is
+ *     button.hover  slider.handle.size  colors.accent  base  style
+ *     menu_button.like  program space.axis_x  module file_browser.row
+ * and the value is what stands behind it in the text. */
+NK_API nk_bool nk_style_sheet_get(const char *text, nk_size len, const char *name,
+    const char **value, int *value_len);
+/* Adds or changes the line; a value of 0 takes it away. */
+NK_API nk_bool nk_style_sheet_set(struct nk_str *text, const char *name, const char *value);
+/* The names in a block such as "colors" or "program space", in the order of the
+ * text; nk_false behind the last one. The block "" has the names of all blocks. */
+NK_API nk_bool nk_style_sheet_name(const char *text, nk_size len, const char *block,
+    int index, char name[NK_STYLE_NAME_SIZE]);
+
+/* A color that has a name. */
+struct nk_style_named_color {
+    char name[NK_STYLE_NAME_SIZE];
+    struct nk_color color;
+    int layer;  /* 0: from the sheet itself, 1: from its base, 2: from the base of
+                 * that ..., -1: one of the classic colors that nobody has changed */
+};
+/* All of them. Returns the number, also when there is less room; 0 if the sheet is
+ * wrong. */
+NK_API int nk_style_sheet_colors(const char *text, nk_size len,
+    const struct nk_style_bases*, struct nk_style_named_color *colors, int max);
+
+/* All names of the language in a fixed order, a part before what is in it. */
+struct nk_style_entry {
+    char name[NK_STYLE_NAME_SIZE];   /* "slider.handle.hover" */
+    int depth;                       /* 0 for "slider" */
+    nk_bool is_part;                 /* a block with names of its own */
+    int kind;                        /* parts of the same kind can be "like" */
+    int count;                       /* of members it changes, 1: just one */
+    enum nk_style_value_type type;   /* a border: NK_STYLE_VALUE_NONE */
+};
+NK_API nk_bool nk_style_get_entry(int index, struct nk_style_entry*);
+/* A member that belongs to a name; a border has a width and a color. */
+NK_API nk_bool nk_style_entry_value(struct nk_style*, const char *name, int index,
+    struct nk_style_value*);
+/* A color of a sheet taken apart: lighter(panel, 5%). Without a function "how" is
+ * NK_STYLE_TINT_NONE. The result is false for a function that is written wrong. */
+enum nk_style_tint_type {
+    NK_STYLE_TINT_NONE, NK_STYLE_TINT_LIGHTER, NK_STYLE_TINT_DARKER, NK_STYLE_TINT_ALPHA
+};
+struct nk_style_tint {
+    enum nk_style_tint_type how;
+    float percent;
+    const char *color; int color_len; /* "panel" */
+};
+NK_API nk_bool nk_style_read_tint(const char *text, int len, struct nk_style_tint*);
+NK_API struct nk_color nk_style_tint_color(const struct nk_style_tint*, struct nk_color);
+/* The colors that every sheet knows, NK_COLOR_COUNT of them: "text", "window" */
+NK_API const char *nk_style_color_name(enum nk_style_colors);
+
+/* ---------------------------------------------- values of the program */
+/* Colors and sizes of a program or a module that belong to the style: a sheet
+ * can change them, and the style editor shows them.
+ *
+ *     struct look {struct nk_color frame, axis; float line;};
+ *     static const struct nk_style_own_value values[] = {
+ *         {"frame", NK_STYLE_VALUE_COLOR, NK_OFFSETOF(struct look, frame), "button.active"},
+ *         {"axis", NK_STYLE_VALUE_COLOR, NK_OFFSETOF(struct look, axis), "#ff7a73"},
+ *         {"line", NK_STYLE_VALUE_NUMBER, NK_OFFSETOF(struct look, line), "2"},
+ *         {0, NK_STYLE_VALUE_NONE, 0, 0}
+ *     };
+ *     static const struct nk_style_own own = {"space", nk_false, values};
+ *     nk_style_own(ctx, &own, &look);
+ *
+ * "standard" is used when the sheet does not say anything: a value as in a sheet.
+ * The color of an element follows the style. */
+struct nk_style_own_value {
+    const char *name;
+    enum nk_style_value_type type;
+    nk_size offset;
+    const char *standard;
+};
+struct nk_style_own {
+    const char *name;
+    nk_bool is_module; /* "module" instead of "program" in the sheet */
+    const struct nk_style_own_value *values; /* the last one has no name */
+};
+#define NK_STYLE_OWN_MAX 16
+
+/* Fills in the values of the present style. Call it every frame, or after the
+ * style has changed. "own" has to stay where it is as long as the context.
+ * Without memory of its own (nk_init_fixed) a context knows only the standard
+ * values. */
+NK_API void nk_style_own(struct nk_context*, const struct nk_style_own *own, void *values);
+/* The same for values that a program can change itself: those stay as it has set
+ * them, all others follow the style. "last" has the same type as "values" and is
+ * only for this function; both have to be equal at the start. */
+NK_API void nk_style_own_follow(struct nk_context*, const struct nk_style_own *own,
+    void *values, void *last);
+/* What the calls above have made known, in this order; 0 behind the last. */
+NK_API const struct nk_style_own *nk_style_get_own(const struct nk_context*, int index);
+
+/* Gives the look, the values of programs and the font of one context to another
+ * one, such as that of a second window. The cursors stay as they are. */
+NK_API void nk_style_copy(struct nk_context *to, const struct nk_context *from);
+
 /*==============================================================
  *                          FOCUS
  * =============================================================*/
@@ -6357,6 +6686,7 @@ struct nk_window_focus {
     struct nk_item item;
     struct nk_rect bounds; /**< stays when the element is gone */
     nk_hash panel;         /**< the window or group it is in */
+    nk_hash enter;         /**< Enter presses it without a frame, 0: none */
     nk_bool reveal;        /**< has to be scrolled into view */
     nk_bool begin;         /**< came with Tab: a field starts typing */
     nk_bool adjust;        /**< arrows change its value until Enter or Escape */
@@ -6381,6 +6711,7 @@ struct nk_focus {
     /* wishes, valid until somebody fulfils them or the frame ends */
     enum nk_focus_move move;
     nk_bool press, cancel, menu;
+    nk_bool confirm;   /**< Enter that no element with the frame gets */
     /* keys that are held */
     nk_bool enter_held, escape_held, menu_held;
     enum nk_focus_move held;
@@ -6510,6 +6841,8 @@ struct nk_panel {
     nk_hash scope; /**< goes into the numbers of the elements */
     struct nk_rect close_button, minimize_button; /**< in the header, without width: none */
     nk_hash own_scope; /**< the same without trees and nk_id_push */
+    struct nk_rect item; /**< the last element, see nk_item_is_hovered; without width: none */
+    nk_bool item_disabled;
 };
 
 /*==============================================================
@@ -6546,6 +6879,8 @@ struct nk_popup_state {
     float drawn_h; /**< height of what was drawn, a dynamic popup is smaller than its bounds */
     float last_h; /**< last frame's content height; used to flip without a gap */
     nk_bool pinned_up; /**< keep drop-up once chosen so expand/collapse does not jump */
+    nk_bool open; /**< a list, menu or popup is there; known at the same time as */
+    nk_bool under_mouse; /**< at the start of the frame; while a button is held, when it went down */
 };
 
 struct nk_edit_state {
@@ -6569,6 +6904,7 @@ struct nk_property_state {
     int select_start;
     int select_end;
     int state;
+    float drag_rest; /**< moved, but not yet enough for the next whole number */
     int prev_state;
     struct nk_item prev_item;
     char prev_buffer[NK_MAX_NUMBER_BUFFER];
@@ -6593,6 +6929,7 @@ struct nk_window {
     struct nk_popup_state popup;
     struct nk_edit_state edit;
     struct nk_window_focus focus;
+    struct nk_item edited[2]; /**< changed, but not finished: one can begin before the other ends */
     unsigned int scrolled;
     nk_bool widgets_disabled;
 
@@ -6744,6 +7081,14 @@ struct nk_pool {
     nk_size cap;
 };
 
+/* what a style sheet says about the program, see nk_style_own() */
+struct nk_style_own_store {
+    const struct nk_style_own *known[NK_STYLE_OWN_MAX];
+    int count;
+    nk_bool has_memory;
+    struct nk_str text;     /* space.axis_x #ff7a73 */
+};
+
 struct nk_context {
 /* public: can be accessed freely */
     struct nk_input input;
@@ -6791,16 +7136,22 @@ struct nk_context {
     nk_bool caret_found; /**< in the current one */
     nk_bool is_typing, typing_found; /**< the same for any field in use */
     nk_bool keeps_tab, keeps_tab_found; /**< the field takes Tab for itself */
+    nk_bool keeps_enter, keeps_enter_found; /**< the same for Enter */
     nk_bool wants_mouse, mouse_held;
+    nk_bool holds_mouse, holds_mouse_found; /**< see nk_hold_mouse */
     nk_bool keep_text; /**< nobody could take it yet */
 
     /** the element built last, the name for the next one and the parts */
     nk_hash item_id, next_id;
     nk_bool item_named;
+    struct nk_item *item_edited; /**< its place in `edited` of the window, if it has one */
+    nk_bool edit_finished;       /**< see nk_widget_edit_finished */
+    nk_bool item_changed;        /**< see nk_item_is_changed */
     const void *item_address; /**< of a value that is passed on as a copy */
     nk_hash scopes[NK_ID_STACK_SIZE];
     int scope_count;
     struct nk_focus focus;
+    struct nk_style_own_store own;
 
     /** windows */
     int build;
@@ -6996,6 +7347,8 @@ struct nk_dock {
     struct nk_rect screen;  /**< where these may be */
     struct nk_rect display; /**< display bounds of the context, during a panel */
     nk_bool in_window;      /**< the current panel has changed them */
+    nk_bool put_aside;      /**< the platform layer shows another dock meanwhile */
+    struct nk_vec2 corner;  /**< where the main window was on the screen at that time */
     int mouse_surface;      /**< surface under the mouse, it stays while a button is held */
 };
 
@@ -7310,7 +7663,7 @@ NK_LIB int nk_property_text(char *string, double value);
 #define NK_DTOA_NEEDED
 NK_LIB char *nk_dtoa(char *s, double n);
 #endif
-NK_LIB int nk_text_clamp(const struct nk_user_font *font, const char *text, int text_len, float space, int *glyphs, float *text_width, nk_rune *sep_list, int sep_count);
+NK_LIB int nk_text_clamp(const struct nk_user_font *font, const char *text, int text_len, float space);
 NK_LIB struct nk_vec2 nk_text_calculate_text_bounds(const struct nk_user_font *font, const char *begin, int byte_len, float row_height, const char **remaining, struct nk_vec2 *out_offset, int *glyphs, int op);
 #ifdef NK_INCLUDE_STANDARD_VARARGS
 NK_LIB int nk_strfmt(char *buf, int buf_size, const char *fmt, va_list args);
@@ -7346,6 +7699,15 @@ NK_LIB void nk_draw_symbol(struct nk_command_buffer *out, enum nk_symbol_type ty
 /* draw list */
 NK_LIB void nk_draw_list_add_clip(struct nk_draw_list *list, struct nk_rect rect);
 #endif
+#ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+NK_LIB struct nk_vec2 *nk_draw_list_alloc_path(struct nk_draw_list *list, int count);
+NK_LIB struct nk_vec2 nk_draw_list_path_last(struct nk_draw_list *list);
+NK_LIB struct nk_draw_command *nk_draw_list_command_last(struct nk_draw_list *list);
+NK_LIB void nk_draw_list_push_image(struct nk_draw_list *list, nk_handle texture);
+NK_LIB void *nk_draw_list_alloc_vertices(struct nk_draw_list *list, nk_size count);
+NK_LIB nk_draw_index *nk_draw_list_alloc_elements(struct nk_draw_list *list, nk_size count);
+NK_LIB void *nk_draw_vertex(void *dst, const struct nk_convert_config *config, struct nk_vec2 pos, struct nk_vec2 uv, struct nk_colorf color);
+#endif
 
 /* buffering */
 NK_LIB void nk_start_buffer(struct nk_context *ctx, struct nk_command_buffer *b);
@@ -7358,6 +7720,35 @@ NK_LIB int nk_popup_surface(const struct nk_window *win);
 NK_LIB void nk_build(struct nk_context *ctx);
 
 /* text editor */
+struct nk_text_find {
+   float x,y;    /* position of n'th character */
+   float height; /* height of line */
+   int first_char, length; /* first char of row, and length */
+   int prev_first;  /*_ first char of previous row */
+};
+
+struct nk_text_edit_row {
+   float x0,x1;
+   /* starting x location, end x location (allows for align=right, etc) */
+   float baseline_y_delta;
+   /* position of baseline relative to previous row's baseline*/
+   float ymin,ymax;
+   /* height of row above and below baseline */
+   int num_chars;
+};
+#define NK_TEXT_HAS_SELECTION(s)   ((s)->select_start != (s)->select_end)
+NK_LIB float nk_textedit_get_width(const struct nk_text_edit *edit, int line_start, int char_id, const struct nk_user_font *font);
+NK_LIB void nk_textedit_layout_row(struct nk_text_edit_row *r, struct nk_text_edit *edit, int line_start_id, float row_height, const struct nk_user_font *font);
+NK_LIB void nk_textedit_find_charpos(struct nk_text_find *find, struct nk_text_edit *state, int n, int single_line, const struct nk_user_font *font, float row_height);
+NK_LIB void nk_textedit_clamp(struct nk_text_edit *state);
+NK_LIB void nk_textedit_move_to_first(struct nk_text_edit *state);
+NK_LIB void nk_textedit_move_to_last(struct nk_text_edit *state);
+NK_LIB int nk_textedit_move_to_word_previous(struct nk_text_edit *state);
+NK_LIB int nk_textedit_move_to_word_next(struct nk_text_edit *state);
+NK_LIB void nk_textedit_prep_selection_at_cursor(struct nk_text_edit *state);
+NK_LIB void nk_textedit_makeundo_insert(struct nk_text_edit *state, int where, int length);
+NK_LIB void nk_textedit_makeundo_delete(struct nk_text_edit *state, int where, int length);
+NK_LIB void nk_textedit_makeundo_replace(struct nk_text_edit *state, int where, int old_length, int new_length);
 NK_LIB void nk_textedit_clear_state(struct nk_text_edit *state, enum nk_text_edit_type type, nk_plugin_filter filter);
 NK_LIB void nk_textedit_click(struct nk_text_edit *state, float x, float y, const struct nk_user_font *font, float row_height);
 NK_LIB void nk_textedit_drag(struct nk_text_edit *state, float x, float y, const struct nk_user_font *font, float row_height);
@@ -7370,7 +7761,11 @@ enum nk_window_insert_location {
 };
 NK_LIB void *nk_create_window(struct nk_context *ctx);
 NK_LIB void nk_remove_window(struct nk_context*, struct nk_window*);
+NK_LIB void nk_input_end_hold(struct nk_context*);
 NK_LIB nk_bool nk_window_is_under_mouse(const struct nk_context *ctx, const struct nk_window *win);
+NK_LIB nk_bool nk_is_behind_popup(const struct nk_context*, const struct nk_window*);
+NK_LIB nk_bool nk_popup_is_open(const struct nk_context*, const struct nk_window*);
+NK_LIB nk_bool nk_popup_is_under_mouse(const struct nk_context*, const struct nk_window*);
 NK_LIB void nk_free_window(struct nk_context *ctx, struct nk_window *win);
 NK_LIB struct nk_window *nk_find_window(const struct nk_context *ctx, nk_hash hash, const char *name);
 NK_LIB void nk_insert_window(struct nk_context *ctx, struct nk_window *win, enum nk_window_insert_location loc);
@@ -7384,9 +7779,15 @@ NK_LIB nk_bool nk_item_find(struct nk_item *item, nk_hash id);
 NK_LIB void nk_item_pick(struct nk_item *item, nk_hash id, unsigned int order, nk_bool named);
 NK_LIB nk_bool nk_item_end(struct nk_item *item);
 
+/* the end of a change, see nk_widget_edit_finished */
+NK_LIB void nk_edit_watch(struct nk_context *ctx, nk_bool changed, nk_bool goes_on);
+NK_LIB void nk_edit_watch_mouse(struct nk_context *ctx, nk_bool changed, struct nk_rect bounds);
+
 /* focus */
 NK_LIB void nk_focus_read_input(struct nk_context *ctx);
 NK_LIB void nk_focus_forget(struct nk_context *ctx);
+NK_LIB const struct nk_window *nk_focus_root(const struct nk_window *win);
+NK_LIB nk_bool nk_focus_is_covered(const struct nk_context *ctx, const struct nk_window *win);
 NK_LIB void nk_focus_consider(struct nk_context *ctx, struct nk_window *win, const struct nk_focus_target *item, nk_bool visible, nk_bool usable, nk_bool mine);
 NK_LIB void nk_focus_finish_move(struct nk_context *ctx, struct nk_window *win);
 NK_LIB void nk_focus_reveal(struct nk_panel *layout, struct nk_rect bounds);
@@ -7400,6 +7801,29 @@ NK_LIB nk_bool nk_focus_leaves(struct nk_context *ctx);
 NK_LIB nk_bool nk_focus_menu(struct nk_context *ctx, struct nk_rect area);
 NK_LIB void nk_focus_end(struct nk_context *ctx, struct nk_window *win);
 NK_LIB void nk_hotkey_end(struct nk_context *ctx);
+
+/* style */
+struct nk_style_word {const char *text; int len;};
+NK_LIB struct nk_color nk_style_table_color(enum nk_style_colors color);
+NK_LIB void nk_style_take_look(struct nk_style *style, const struct nk_style *look);
+NK_LIB void nk_style_fill(struct nk_style *style, const struct nk_color *table);
+NK_LIB int nk_style_find_member(struct nk_style *style, const char *name, int len, struct nk_style_value *value);
+NK_LIB void nk_style_write_number(struct nk_text_writer *out, float value);
+NK_LIB void nk_style_write_color(struct nk_text_writer *out, struct nk_color color);
+NK_LIB struct nk_style_word nk_style_next_word(const char **at, const char *end);
+NK_LIB nk_bool nk_style_word_is(struct nk_style_word word, const char *text);
+NK_LIB nk_bool nk_style_read_number(struct nk_style_word word, float *value);
+NK_LIB nk_bool nk_style_read_color(struct nk_style_word word, struct nk_color *color);
+NK_LIB nk_bool nk_style_read_value(const struct nk_style_value *value, const char **at, const char *end);
+NK_LIB nk_bool nk_style_is_old(const char **at, const char *end, int *line);
+NK_LIB nk_bool nk_style_read_old(struct nk_style *style, const char *at, const char *end, struct nk_style_report *report);
+
+/* values of programs */
+#define NK_STYLE_OWN_MEMORY 256 /* grows when a sheet has more to say */
+NK_LIB void nk_style_forget_own(struct nk_context *ctx);
+NK_LIB void nk_style_free_own(struct nk_context *ctx);
+NK_LIB void nk_style_add_own(struct nk_context *ctx, struct nk_style_word owner, struct nk_style_word name, struct nk_style_word value);
+NK_LIB const struct nk_style_own_value *nk_style_find_own(const struct nk_context *ctx, struct nk_style_word owner, struct nk_style_word name);
 
 /* dock */
 NK_LIB nk_bool nk_dock_is_split(const struct nk_dock *dock, int index);
@@ -7577,6 +8001,10 @@ NK_LIB nk_bool nk_do_selectable_image(nk_flags *state, struct nk_command_buffer 
 NK_LIB void nk_edit_draw_text(struct nk_command_buffer *out, const struct nk_style_edit *style, float pos_x, float pos_y, float x_offset, const char *text, int byte_len, float row_height, const struct nk_user_font *font, struct nk_color background, struct nk_color foreground, nk_bool is_selected);
 NK_LIB nk_flags nk_do_edit(nk_flags *state, struct nk_command_buffer *out, struct nk_rect bounds, nk_flags flags, nk_plugin_filter filter, struct nk_text_edit *edit, const struct nk_style_edit *style, struct nk_input *in, const struct nk_user_font *font);
 
+/* combo */
+NK_LIB float nk_combo_calc_max_height(const struct nk_context *ctx, int count, int item_height);
+NK_LIB nk_bool nk_combo_begin(struct nk_context *ctx, struct nk_window *win, struct nk_vec2 size, nk_bool is_clicked, struct nk_rect header);
+
 /* color-picker */
 NK_LIB nk_bool nk_color_picker_behavior(nk_flags *state, const struct nk_rect *bounds, const struct nk_rect *matrix, const struct nk_rect *hue_bar, const struct nk_rect *alpha_bar, struct nk_colorf *color, const struct nk_input *in);
 NK_LIB void nk_draw_color_picker(struct nk_command_buffer *o, const struct nk_rect *matrix, const struct nk_rect *hue_bar, const struct nk_rect *alpha_bar, struct nk_colorf col);
@@ -7609,6 +8037,7 @@ struct nk_property_variant {
     union nk_property min_value;
     union nk_property max_value;
     union nk_property step;
+    float rest; /* what a drag has moved, but is less than one of a whole number */
 };
 NK_LIB struct nk_property_variant nk_property_variant_int(int value, int min_value, int max_value, int step);
 NK_LIB struct nk_property_variant nk_property_variant_float(float value, float min_value, float max_value, float step);
@@ -7657,6 +8086,11 @@ NK_LIB void nk_decode_85(unsigned char* dst, const unsigned char* src);
 #define STB_TRUETYPE_IMPLEMENTATION
 #endif /* NK_NO_STB_TRUETYPE_IMPLEMENTATION */
 
+/* NK_ASSERT is the only one that a program has to know */
+#ifndef STBTT_assert
+#define STBTT_assert(x) NK_ASSERT(x)
+#endif
+
 /* Allow consumer to define own STBTT_malloc/STBTT_free, and use the font atlas' allocator otherwise */
 #ifndef STBTT_malloc
 static void*
@@ -7677,6 +8111,153 @@ nk_stbtt_free(void *ptr, void *user_data) {
 #endif /* STBTT_malloc */
 
 #endif /* NK_INCLUDE_FONT_BAKING */
+
+#endif
+
+#ifndef NK_SHEET_H_
+#define NK_SHEET_H_
+/* What the parts of the style sheets have in common: names, lines, reading, writing. */
+
+/* style sheet: the names */
+#define NK_SHEET_GROUP 8    /* parts behind one name, such as "panels" */
+#define NK_SHEET_DEPTH 8    /* blocks inside of each other */
+struct nk_style_name {
+    const char *name;
+    const char *members;    /* of a part: how the members in it begin */
+    const struct nk_style_name *part;
+};
+struct nk_sheet_block {
+    const struct nk_style_name *names;
+    char at[NK_SHEET_GROUP][NK_STYLE_NAME_SIZE]; /* "slider.inc_button." */
+    int count;
+    int tops;   /* parts of the whole style in it: 2 in "scrollbars.handle" */
+};
+NK_LIB void nk_sheet_top(struct nk_sheet_block *block);
+NK_LIB const struct nk_style_name *nk_sheet_find(const struct nk_sheet_block *block, struct nk_style_word word);
+NK_LIB void nk_sheet_enter(const struct nk_sheet_block *owner, const struct nk_style_name *part, struct nk_sheet_block *block);
+NK_LIB int nk_sheet_count_members(const struct nk_sheet_block *block, const struct nk_style_name *name);
+NK_LIB int nk_sheet_member(const struct nk_sheet_block *block, const struct nk_style_name *name, int index, struct nk_style *style, struct nk_style_value *value);
+NK_LIB nk_bool nk_sheet_find_path(struct nk_style_word path, struct nk_sheet_block *block, const struct nk_style_name **name);
+
+/* its lines */
+enum nk_sheet_line_type {
+    NK_SHEET_EMPTY,     /* also a comment */
+    NK_SHEET_VALUE,     /* name value */
+    NK_SHEET_LIKE,      /* name like other */
+    NK_SHEET_OPEN,      /* name { or: name like other { */
+    NK_SHEET_CLOSE
+};
+struct nk_sheet_line {
+    enum nk_sheet_line_type type;
+    const char *begin, *end;    /* with the line end */
+    int number;
+    struct nk_style_word name;
+    struct nk_style_word value; /* of "program space {": space */
+    struct nk_style_word like;  /* empty: none */
+    nk_bool has_comment;
+    const char *wrong;          /* 0: nothing */
+};
+struct nk_sheet_reader {const char *at, *end; int number;};
+NK_LIB struct nk_style_word nk_sheet_text_word(const char *text);
+NK_LIB nk_bool nk_sheet_same_word(struct nk_style_word a, struct nk_style_word b);
+NK_LIB void nk_sheet_read(struct nk_sheet_reader *reader, const char *text, nk_size len);
+NK_LIB nk_bool nk_sheet_next_line(struct nk_sheet_reader *reader, struct nk_sheet_line *line);
+NK_LIB struct nk_style_word nk_sheet_next_value(const char **at, const char *end);
+NK_LIB void nk_sheet_write_word(struct nk_text_writer *out, struct nk_style_word word);
+NK_LIB nk_bool nk_sheet_is_own(struct nk_style_word word);
+NK_LIB void nk_sheet_say(struct nk_style_report *report, int line, const char *message, const char *word, int len);
+
+/* what they mean: from the text itself down to its last base */
+#define NK_SHEET_LAYERS 8
+#define NK_SHEET_COLORS 256
+#define NK_SHEET_MEMBERS 1024
+struct nk_sheet_layer {const char *text; nk_size len; char name[NK_STYLE_NAME_SIZE];};
+struct nk_sheet_color {struct nk_style_word name, value; int line, layer;};
+struct nk_sheet_choice {    /* what a member gets */
+    struct nk_style_word value;
+    int like;               /* or the member it takes it from, -1: none */
+    int rank;               /* the smallest wins; 0: nothing found */
+    int line, layer;
+};
+struct nk_sheet {
+    struct nk_sheet_layer layers[NK_SHEET_LAYERS];
+    int layer_count;
+    struct nk_sheet_color colors[NK_SHEET_COLORS];
+    int color_count;
+    struct nk_sheet_choice members[NK_SHEET_MEMBERS];
+    struct nk_color table[NK_COLOR_COUNT];
+    nk_bool has_start;
+    struct nk_style start;  /* below all the layers */
+    struct nk_style_report *report;
+};
+NK_LIB nk_bool nk_sheet_load_all(struct nk_sheet *sheet, struct nk_context *ctx, struct nk_style *style, const char *text, nk_size len, const struct nk_style_bases *bases, struct nk_style_report *report);
+NK_LIB nk_bool nk_sheet_load(struct nk_sheet *sheet, struct nk_style *style, const char *text, nk_size len, const struct nk_style_bases *bases, struct nk_style_report *report);
+NK_LIB nk_bool nk_sheet_find_base(const char *text, nk_size len, struct nk_sheet_line *line);
+NK_LIB nk_bool nk_sheet_find_color(struct nk_sheet *sheet, struct nk_style *style, struct nk_style_word word, int depth, struct nk_color *color);
+
+/* reading */
+#define NK_SHEET_STEPS 64 /* more names behind one another are a ring */
+/* What is read in one run over the text. */
+enum nk_sheet_run {NK_SHEET_RUN_COLORS, NK_SHEET_RUN_MEMBERS, NK_SHEET_RUN_OWN};
+NK_LIB struct nk_sheet_color *nk_sheet_named_color(struct nk_sheet *sheet, struct nk_style_word name);
+NK_LIB nk_bool nk_sheet_is_path(struct nk_style_word word);
+NK_LIB nk_bool nk_sheet_check_color(struct nk_sheet *sheet, struct nk_style_word word, int line);
+NK_LIB int nk_sheet_follow(const struct nk_sheet *sheet, int member, int *depth);
+NK_LIB nk_bool nk_sheet_fail(struct nk_sheet *sheet, int line, const char *message, struct nk_style_word word);
+NK_LIB nk_bool nk_sheet_read_layer(struct nk_sheet *sheet, int layer, enum nk_sheet_run run, struct nk_context *ctx, struct nk_style *style, struct nk_style_report *note);
+NK_LIB nk_bool nk_style_read_own(struct nk_sheet *sheet, struct nk_style *style, enum nk_style_value_type type, struct nk_style_word text, void *data);
+
+/* writing */
+#define NK_SHEET_NAMED 64       /* new names of colors */
+#define NK_SHEET_OFTEN 4        /* a color in so many places gets a name */
+#define NK_SHEET_SEEN 64        /* parts that others can be like */
+#define NK_SHEET_TEXT 64
+#define NK_SHEET_LIKE_GAIN 3    /* lines that "like" has to save */
+
+struct nk_sheet_named {char name[NK_STYLE_NAME_SIZE]; struct nk_color color;};
+struct nk_sheet_seen {const struct nk_style_name *names; char at[NK_STYLE_NAME_SIZE], path[NK_STYLE_NAME_SIZE];};
+struct nk_sheet_writer {
+    struct nk_text_writer *out;     /* 0: only count the lines */
+    struct nk_style *wanted;
+    struct nk_style now;
+    struct nk_sheet base;
+    struct nk_style base_style;
+    struct nk_sheet_named named[NK_SHEET_NAMED];
+    int named_count;
+    struct nk_sheet_seen seen[NK_SHEET_SEEN];
+    int seen_count;
+    int liked[NK_SHEET_MEMBERS];        /* members that are like others in the base */
+    int liked_count;
+    nk_byte written[NK_SHEET_MEMBERS];  /* has a line in this sheet */
+    nk_byte forced[NK_SHEET_MEMBERS];   /* needs one, see nk_sheet_settle() */
+};
+struct nk_sheet_text {char text[NK_SHEET_TEXT];};
+/* To try something out and take it back. */
+struct nk_sheet_state {
+    struct nk_style now;
+    nk_byte written[NK_SHEET_MEMBERS];
+    struct nk_text_writer *out;
+    int seen_count;
+};
+NK_LIB nk_bool nk_sheet_same_color(struct nk_color a, struct nk_color b);
+NK_LIB void nk_sheet_color_text(struct nk_sheet_writer *w, struct nk_color color, struct nk_sheet_text *text);
+NK_LIB nk_bool nk_sheet_is_image(const struct nk_style_value *value);
+NK_LIB nk_bool nk_sheet_same_value(struct nk_sheet_writer *w, const struct nk_style_value *a, const struct nk_style_value *b);
+NK_LIB void nk_sheet_change(struct nk_sheet_writer *w, int member, const struct nk_style_value *to, const struct nk_style_value *from);
+NK_LIB void nk_sheet_write_blanks(struct nk_text_writer *out, int count);
+NK_LIB int nk_sheet_write_value(struct nk_sheet_writer *w, const struct nk_sheet_block *block, const struct nk_style_name *name, int depth, int column);
+NK_LIB void nk_sheet_begin_try(struct nk_sheet_writer *w, struct nk_sheet_state *before);
+NK_LIB void nk_sheet_end_try(struct nk_sheet_writer *w, const struct nk_sheet_state *before);
+NK_LIB int nk_sheet_write_parts(struct nk_sheet_writer *w, const struct nk_sheet_block *block, const char *path, int depth);
+NK_LIB int nk_sheet_often(struct nk_sheet_writer *w, struct nk_style *marks, int common, struct nk_color *color);
+NK_LIB void nk_sheet_find_common(struct nk_sheet_writer *w);
+NK_LIB void nk_sheet_name_color(struct nk_sheet_writer *w, struct nk_color color);
+NK_LIB void nk_sheet_write_colors(struct nk_sheet_writer *w);
+NK_LIB void nk_sheet_write_head(struct nk_text_writer *out, const char *name, const char *base);
+NK_LIB nk_bool nk_sheet_uses_member(struct nk_sheet *sheet, struct nk_style_word word);
+NK_LIB void nk_sheet_write_comments(struct nk_text_writer *out, const char *at, const char *end, int indent);
+NK_LIB void nk_sheet_write_own(struct nk_sheet_writer *w, const struct nk_context *ctx, const char *text, nk_size len);
+NK_LIB void nk_sheet_write_own_changes(struct nk_sheet_writer *w, struct nk_context *ctx, const char *base, const struct nk_style_bases *bases);
 
 #endif
 
@@ -8463,53 +9044,21 @@ nk_murmur_hash(const void * key, int len, nk_hash seed)
     #undef NK_ROTL
     return h1;
 }
+/* How many bytes can be seen in this width, also those of the last letter that is
+ * cut off. */
 NK_LIB int
-nk_text_clamp(const struct nk_user_font *font, const char *text,
-    int text_len, float space, int *glyphs, float *text_width,
-    nk_rune *sep_list, int sep_count)
+nk_text_clamp(const struct nk_user_font *font, const char *text, int text_len, float space)
 {
-    int i = 0;
-    int glyph_len = 0;
-    float last_width = 0;
-    nk_rune unicode = 0;
     float width = 0;
     int len = 0;
-    int g = 0;
-    float s;
-
-    int sep_len = 0;
-    int sep_g = 0;
-    float sep_width = 0;
-    sep_count = NK_MAX(sep_count,0);
-
-    glyph_len = nk_utf_decode(text, &unicode, text_len);
-    while (glyph_len && (width < space) && (len < text_len)) {
+    while (width < space && len < text_len) {
+        nk_rune unicode;
+        const int glyph_len = nk_utf_decode(&text[len], &unicode, text_len - len);
+        if (!glyph_len) break;
         len += glyph_len;
-        s = font->width(font->userdata, font->height, text, len);
-        for (i = 0; i < sep_count; ++i) {
-            if (unicode != sep_list[i]) continue;
-            sep_width = last_width = width;
-            sep_g = g+1;
-            sep_len = len;
-            break;
-        }
-        if (i == sep_count){
-            last_width = sep_width = width;
-            sep_g = g+1;
-        }
-        width = s;
-        glyph_len = nk_utf_decode(&text[len], &unicode, text_len - len);
-        g++;
+        width = font->width(font->userdata, font->height, text, len);
     }
-    if (len >= text_len) {
-        *glyphs = g;
-        *text_width = last_width;
-        return len;
-    } else {
-        *glyphs = sep_g;
-        *text_width = sep_width;
-        return (!sep_len) ? len: sep_len;
-    }
+    return len;
 }
 NK_LIB void
 nk_write_begin(struct nk_text_writer *out, char *text, nk_size size)
@@ -10078,8 +10627,7 @@ nk_str_insert_text_utf8(struct nk_str *str, int pos, const char *text, int len)
     if (!str || !text || !len) return 0;
     for (i = 0; i < len; ++i)
         byte_len += nk_utf_decode(text+byte_len, &unicode, 4);
-    nk_str_insert_at_rune(str, pos, text, byte_len);
-    return len;
+    return nk_str_insert_at_rune(str, pos, text, byte_len) ? len : 0;
 }
 NK_API int
 nk_str_insert_str_utf8(struct nk_str *str, int pos, const char *text)
@@ -10196,9 +10744,7 @@ nk_str_delete_runes(struct nk_str *s, int pos, int len)
     temp = (char *)s->buffer.memory.ptr;
     begin = nk_str_at_rune(s, pos, &unicode, &unused);
     if (!begin) return;
-    s->buffer.memory.ptr = begin;
-    end = nk_str_at_rune(s, len, &unicode, &unused);
-    s->buffer.memory.ptr = temp;
+    end = nk_str_at_rune(s, pos + len, &unicode, &unused);
     if (!end) return;
     nk_str_delete_chars(s, (int)(begin - temp), (int)(end - begin));
 }
@@ -10886,11 +11432,8 @@ nk_draw_text_turned(struct nk_command_buffer *b, struct nk_rect r,
 
     /* make sure text fits inside bounds */
     text_width = font->width(font->userdata, font->height, string, length);
-    if (text_width > room){
-        int glyphs = 0;
-        float txt_width = (float)text_width;
-        length = nk_text_clamp(font, string, length, room, &glyphs, &txt_width, 0,0);
-    }
+    if (text_width > room)
+        length = nk_text_clamp(font, string, length, room);
 
     if (!length) return;
     cmd = (struct nk_command_text*)
@@ -10915,8 +11458,10 @@ nk_draw_text_turned(struct nk_command_buffer *b, struct nk_rect r,
  *
  *                          DRAW LIST
  *
+ * Its memory: the points of a path, the commands, vertices and elements.
  * ===============================================================*/
 #ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+
 NK_API void
 nk_draw_list_init(struct nk_draw_list *list)
 {
@@ -11008,7 +11553,7 @@ nk__draw_list_next(const struct nk_draw_command *cmd,
     if (cmd <= end) return 0;
     return (cmd-1);
 }
-NK_INTERN struct nk_vec2*
+NK_LIB struct nk_vec2*
 nk_draw_list_alloc_path(struct nk_draw_list *list, int count)
 {
     struct nk_vec2 *points;
@@ -11026,7 +11571,7 @@ nk_draw_list_alloc_path(struct nk_draw_list *list, int count)
     list->path_count += (unsigned int)count;
     return points;
 }
-NK_INTERN struct nk_vec2
+NK_LIB struct nk_vec2
 nk_draw_list_path_last(struct nk_draw_list *list)
 {
     void *memory;
@@ -11068,7 +11613,7 @@ nk_draw_list_push_command(struct nk_draw_list *list, struct nk_rect clip,
     list->clip_rect = clip;
     return cmd;
 }
-NK_INTERN struct nk_draw_command*
+NK_LIB struct nk_draw_command*
 nk_draw_list_command_last(struct nk_draw_list *list)
 {
     void *memory;
@@ -11095,7 +11640,7 @@ nk_draw_list_add_clip(struct nk_draw_list *list, struct nk_rect rect)
         nk_draw_list_push_command(list, rect, prev->texture);
     }
 }
-NK_INTERN void
+NK_LIB void
 nk_draw_list_push_image(struct nk_draw_list *list, nk_handle texture)
 {
     NK_ASSERT(list);
@@ -11125,7 +11670,7 @@ nk_draw_list_push_userdata(struct nk_draw_list *list, nk_handle userdata)
     list->userdata = userdata;
 }
 #endif
-NK_INTERN void*
+NK_LIB void*
 nk_draw_list_alloc_vertices(struct nk_draw_list *list, nk_size count)
 {
     void *vtx;
@@ -11151,7 +11696,7 @@ nk_draw_list_alloc_vertices(struct nk_draw_list *list, nk_size count)
 #endif
     return vtx;
 }
-NK_INTERN nk_draw_index*
+NK_LIB nk_draw_index*
 nk_draw_list_alloc_elements(struct nk_draw_list *list, nk_size count)
 {
     nk_draw_index *ids;
@@ -11171,6 +11716,18 @@ nk_draw_list_alloc_elements(struct nk_draw_list *list, nk_size count)
     cmd->elem_count += (unsigned int)count;
     return ids;
 }
+
+#endif
+
+
+/* ===============================================================
+ *
+ *                          VERTICES
+ *
+ * Writes a vertex in the layout that the program has asked for.
+ * ===============================================================*/
+#ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+
 NK_INTERN int
 nk_draw_vertex_layout_element_is_end_of_layout(
     const struct nk_draw_vertex_layout_element *element)
@@ -11307,7 +11864,7 @@ nk_draw_vertex_element(void *dst, const float *values, int value_count,
         }
     }
 }
-NK_INTERN void*
+NK_LIB void*
 nk_draw_vertex(void *dst, const struct nk_convert_config *config,
     struct nk_vec2 pos, struct nk_vec2 uv, struct nk_colorf color)
 {
@@ -11326,6 +11883,18 @@ nk_draw_vertex(void *dst, const struct nk_convert_config *config,
     }
     return result;
 }
+
+#endif
+
+
+/* ===============================================================
+ *
+ *                          LINES AND POLYGONS
+ *
+ * Turns points into triangles, with smooth edges if wanted.
+ * ===============================================================*/
+#ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+
 NK_API void
 nk_draw_list_stroke_poly_line(struct nk_draw_list *list, const struct nk_vec2 *points,
     const unsigned int points_count, struct nk_color color, enum nk_draw_list_stroke closed,
@@ -11689,6 +12258,17 @@ nk_draw_list_fill_poly_convex(struct nk_draw_list *list,
         }
     }
 }
+
+#endif
+
+
+/* ===============================================================
+ *
+ *                          PATHS
+ *
+ * ===============================================================*/
+#ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+
 NK_API void
 nk_draw_list_path_clear(struct nk_draw_list *list)
 {
@@ -11849,6 +12429,17 @@ nk_draw_list_path_stroke(struct nk_draw_list *list, struct nk_color color,
         closed, thickness, list->config.line_AA);
     nk_draw_list_path_clear(list);
 }
+
+#endif
+
+
+/* ===============================================================
+ *
+ *                          SHAPES
+ *
+ * ===============================================================*/
+#ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+
 NK_API void
 nk_draw_list_stroke_line(struct nk_draw_list *list, struct nk_vec2 a,
     struct nk_vec2 b, struct nk_color col, float thickness)
@@ -11982,6 +12573,17 @@ nk_draw_list_stroke_curve(struct nk_draw_list *list, struct nk_vec2 p0,
     nk_draw_list_path_curve_to(list, cp0, cp1, p1, segments);
     nk_draw_list_path_stroke(list, col, NK_STROKE_OPEN, thickness);
 }
+
+#endif
+
+
+/* ===============================================================
+ *
+ *                          IMAGES AND TEXT
+ *
+ * ===============================================================*/
+#ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+
 NK_INTERN void
 nk_draw_list_push_quad_uv(struct nk_draw_list *list, struct nk_vec2 a,
     struct nk_vec2 b, struct nk_vec2 c, struct nk_vec2 d, struct nk_vec2 uva,
@@ -12111,6 +12713,7 @@ nk_draw_list_add_turned_text(struct nk_draw_list *list,
         unicode = next;
     }
 }
+
 #endif
 
 
@@ -15180,6 +15783,7 @@ static int stbtt__GetGlyphShapeT2(const stbtt_fontinfo *info, int glyph_index, s
    stbtt__csctx output_ctx = STBTT__CSCTX_INIT(0);
    if (stbtt__run_charstring(info, glyph_index, &count_ctx)) {
       *pvertices = (stbtt_vertex*)STBTT_malloc(count_ctx.num_vertices*sizeof(stbtt_vertex), info->userdata);
+      if (!*pvertices) return 0; /*  Neuklear: no memory, the letter stays empty */
       output_ctx.pvertices = *pvertices;
       if (stbtt__run_charstring(info, glyph_index, &output_ctx)) {
          STBTT_assert(output_ctx.num_vertices == count_ctx.num_vertices);
@@ -19130,7 +19734,9 @@ nk_font_atlas_add(struct nk_font_atlas *atlas, const struct nk_font_config *conf
     } else {
         /* extend previously added font */
         struct nk_font *f = atlas->fonts;
-        struct nk_font_config *c = f->config;
+        struct nk_font_config *c;
+        while (f->next) f = f->next;
+        c = f->config;
         cfg->font = &f->info;
 
         cfg->n = c;
@@ -19558,13 +20164,38 @@ nk_input_find_mouse(struct nk_context *ctx)
     for (i = 0; i < NK_BUTTON_DOUBLE; ++i)
         if (ctx->input.mouse.buttons[i].down) held = nk_true;
     if (!ctx->mouse_held) {
-        const struct nk_window *win;
+        struct nk_window *win;
         ctx->wants_mouse = nk_false;
-        for (win = ctx->begin; win; win = win->next)
+        for (win = ctx->begin; win; win = win->next) {
+            win->popup.open = nk_popup_is_open(ctx, win);
+            win->popup.under_mouse = nk_popup_is_under_mouse(ctx, win);
             if (!(win->flags & NK_WINDOW_NO_INPUT) && nk_window_is_under_mouse(ctx, win))
                 ctx->wants_mouse = nk_true;
+        }
     }
     ctx->mouse_held = held;
+}
+NK_API void
+nk_hold_mouse(struct nk_context *ctx)
+{
+    struct nk_mouse *mouse;
+    NK_ASSERT(ctx);
+    if (!ctx) return;
+    mouse = &ctx->input.mouse;
+    ctx->holds_mouse_found = nk_true;
+    if (!mouse->grabbed) mouse->grab = mouse->grabbed = nk_true;
+}
+/* At the end of a frame: nobody has asked for the mouse again. */
+NK_LIB void
+nk_input_end_hold(struct nk_context *ctx)
+{
+    struct nk_mouse *mouse = &ctx->input.mouse;
+    if (ctx->holds_mouse && !ctx->holds_mouse_found) {
+        mouse->grab = mouse->grabbed = nk_false;
+        mouse->ungrab = nk_true;
+    }
+    ctx->holds_mouse = ctx->holds_mouse_found;
+    ctx->holds_mouse_found = nk_false;
 }
 NK_API void
 nk_input_end(struct nk_context *ctx)
@@ -20127,7 +20758,12 @@ nk_input_is_pad_released(const struct nk_input *i, enum nk_pads key)
  *                              STYLE
  *
  * ===============================================================*/
-NK_API void nk_style_default(struct nk_context *ctx){nk_style_from_table(ctx, 0);}
+NK_API void
+nk_style_default(struct nk_context *ctx)
+{
+    nk_style_from_table(ctx, 0);
+    if (ctx) nk_style_forget_own(ctx);
+}
 #define NK_COLOR_MAP(NK_COLOR)\
     NK_COLOR(NK_COLOR_TEXT,                     175,175,175,255) \
     NK_COLOR(NK_COLOR_WINDOW,                   45, 45, 45, 255) \
@@ -20179,6 +20815,12 @@ nk_style_get_color_by_name(enum nk_style_colors c)
 {
     return nk_color_names[c];
 }
+NK_LIB struct nk_color
+nk_style_table_color(enum nk_style_colors color)
+{
+    return nk_default_color_style[color];
+}
+
 NK_API struct nk_style_item
 nk_style_item_color(struct nk_color col)
 {
@@ -20214,7 +20856,13 @@ nk_style_item_hide(void)
 NK_API void
 nk_style_from_table(struct nk_context *ctx, const struct nk_color *table)
 {
-    struct nk_style *style;
+    NK_ASSERT(ctx);
+    if (ctx) nk_style_fill(&ctx->style, table);
+}
+/* Font, cursors and nothing else stay as they are. */
+NK_LIB void
+nk_style_fill(struct nk_style *style, const struct nk_color *table)
+{
     struct nk_style_text *text;
     struct nk_style_link *link;
     struct nk_style_button *button;
@@ -20232,9 +20880,6 @@ nk_style_from_table(struct nk_context *ctx, const struct nk_color *table)
     struct nk_style_window *win;
     struct nk_style_dock *dock;
 
-    NK_ASSERT(ctx);
-    if (!ctx) return;
-    style = &ctx->style;
     table = (!table) ? nk_default_color_style: table;
 
     /* default text */
@@ -21265,6 +21910,7 @@ nk_style_set_theme(struct nk_context *ctx, enum nk_theme theme)
     default: break;
     }
     nk_style_from_table(ctx, table);
+    if (ctx) nk_style_forget_own(ctx);
 }
 NK_API const char*
 nk_style_get_theme_name(enum nk_theme theme)
@@ -21896,36 +22542,45 @@ nk_style_get_value(struct nk_style *style, int index, struct nk_style_value *val
     }
     return nk_false;
 }
-NK_API nk_bool
-nk_style_find_value(struct nk_style *style, const char *name, int len,
+/* The number of a member for nk_style_get_value(), -1 if there is none. The type
+ * can be asked for without a style. */
+NK_LIB int
+nk_style_find_member(struct nk_style *style, const char *name, int len,
     struct nk_style_value *value)
 {
     const struct nk_style_field *field = nk_style_fields;
     nk_byte *at = (nk_byte*)style;
-    int full = 0;
-    NK_ASSERT(style);
-    NK_ASSERT(value);
-    if (!style || !name || !value) return nk_false;
+    int full = 0, index = 0;
     while (field->name) {
         int i = 0;
         while (i < len && field->name[i] && field->name[i] == name[i]) ++i;
         if (field->name[i] || (i < len && name[i] != '.')) {
+            index += field->parts ? nk_style_count_fields(field->parts) : 1;
             ++field;
             continue;
         }
         nk_style_add_name(value, &full, field->name);
-        at += field->offset;
+        if (style) at += field->offset;
         if (!field->parts) {
             value->type = field->type;
             value->data = at;
-            return i == len;
+            return i == len ? index : -1;
         }
-        if (i == len) return nk_false; /* the name of a whole part */
+        if (i == len) return -1; /* the name of a whole part */
         field = field->parts;
         name += i + 1;
         len -= i + 1;
     }
-    return nk_false;
+    return -1;
+}
+NK_API nk_bool
+nk_style_find_value(struct nk_style *style, const char *name, int len,
+    struct nk_style_value *value)
+{
+    NK_ASSERT(style);
+    NK_ASSERT(value);
+    if (!style || !name || !value) return nk_false;
+    return nk_style_find_member(style, name, len, value) >= 0;
 }
 
 /* ---------------------------------------------------------------- scaling */
@@ -21964,7 +22619,7 @@ nk_style_scale(struct nk_style *style, float scale)
 
 /* ----------------------------------------------------------------- writing */
 
-NK_INTERN void
+NK_LIB void
 nk_style_write_number(struct nk_text_writer *out, float value)
 {
     char digits[NK_MAX_NUMBER_BUFFER];
@@ -21991,7 +22646,7 @@ nk_style_write_number(struct nk_text_writer *out, float value)
         part %= step;
     }
 }
-NK_INTERN void
+NK_LIB void
 nk_style_write_color(struct nk_text_writer *out, struct nk_color color)
 {
     NK_STORAGE const char digits[] = "0123456789abcdef";
@@ -22064,10 +22719,8 @@ nk_style_save(const struct nk_style *style, char *text, nk_size size)
 
 /* ----------------------------------------------------------------- reading */
 
-struct nk_style_word {const char *text; int len;};
-
 /* Takes the next word out of a line, an empty one at its end. */
-NK_INTERN struct nk_style_word
+NK_LIB struct nk_style_word
 nk_style_next_word(const char **at, const char *end)
 {
     struct nk_style_word word;
@@ -22077,14 +22730,14 @@ nk_style_next_word(const char **at, const char *end)
     word.len = (int)(*at - word.text);
     return word;
 }
-NK_INTERN nk_bool
+NK_LIB nk_bool
 nk_style_word_is(struct nk_style_word word, const char *text)
 {
     int i;
     for (i = 0; i < word.len; ++i) if (!text[i] || text[i] != word.text[i]) return nk_false;
     return !text[i];
 }
-NK_INTERN nk_bool
+NK_LIB nk_bool
 nk_style_read_number(struct nk_style_word word, float *value)
 {
     double number = 0, unit = 1;
@@ -22108,7 +22761,7 @@ nk_style_read_number(struct nk_style_word word, float *value)
     *value = (float)(minus ? -number : number);
     return digits > 0;
 }
-NK_INTERN nk_bool
+NK_LIB nk_bool
 nk_style_read_color(struct nk_style_word word, struct nk_color *color)
 {
     nk_byte parts[4];
@@ -22128,7 +22781,7 @@ nk_style_read_color(struct nk_style_word word, struct nk_color *color)
     *color = nk_rgba(parts[0], parts[1], parts[2], parts[3]);
     return nk_true;
 }
-NK_INTERN nk_bool
+NK_LIB nk_bool
 nk_style_read_value(const struct nk_style_value *value, const char **at, const char *end)
 {
     const struct nk_style_word word = nk_style_next_word(at, end);
@@ -22167,39 +22820,3023 @@ nk_style_read_value(const struct nk_style_value *value, const char **at, const c
     }
     return nk_false;
 }
-/* Everything but the first line. */
-NK_INTERN nk_bool
+/* Every line behind the first one. Returns the number of the damaged one, 0 if
+ * there is none. */
+NK_INTERN int
 nk_style_read_members(struct nk_style *style, const char *at, const char *end)
 {
+    int line = 0;
     while (at < end) {
         const char *line_end = at;
         struct nk_style_word word;
         struct nk_style_value value;
+        ++line;
         while (line_end < end && *line_end != '\n') ++line_end;
         word = nk_style_next_word(&at, line_end);
         if (word.len && word.text[0] != '#' &&
             nk_style_find_value(style, word.text, word.len, &value) &&
             (!nk_style_read_value(&value, &at, line_end) ||
-            nk_style_next_word(&at, line_end).len)) return nk_false;
+            nk_style_next_word(&at, line_end).len)) return line;
         at = line_end < end ? line_end + 1 : end;
     }
+    return 0;
+}
+/* Moves behind the first line of a text of nk_style_save(). */
+NK_LIB nk_bool
+nk_style_is_old(const char **at, const char *end, int *line)
+{
+    const char *start = *at;
+    *line = 0;
+    if (!nk_style_word_is(nk_style_next_word(at, end), "neuklear-style") ||
+        !nk_style_word_is(nk_style_next_word(at, end), "1")) {
+        *at = start;
+        return nk_false;
+    }
+    for (; start < *at; ++start) *line += *start == '\n';
     return nk_true;
+}
+/* Fills the style, which should have the default look before. */
+NK_LIB nk_bool
+nk_style_read_old(struct nk_style *style, const char *at, const char *end,
+    struct nk_style_report *report)
+{
+    int skipped, damaged;
+    if (!nk_style_is_old(&at, end, &skipped)) return nk_false;
+    damaged = nk_style_read_members(style, at, end);
+    if (!damaged) return nk_true;
+    nk_sheet_say(report, damaged + skipped, "the value does not fit", 0, 0);
+    return nk_false;
 }
 NK_API nk_bool
 nk_style_load(struct nk_context *ctx, const char *text, nk_size len)
 {
-    const char *at = text, *end;
-    struct nk_style before;
-    NK_ASSERT(ctx);
-    if (!ctx || !text) return nk_false;
-    end = text + len;
-    if (!nk_style_word_is(nk_style_next_word(&at, end), "neuklear-style") ||
-        !nk_style_word_is(nk_style_next_word(&at, end), "1")) return nk_false;
-    before = ctx->style;
-    nk_style_default(ctx);
-    if (nk_style_read_members(&ctx->style, at, end)) return nk_true;
-    ctx->style = before;
+    return nk_style_load_sheet(ctx, text, len, 0, 0);
+}
+
+
+/* ===============================================================
+ *
+ *                          NAMES OF A STYLE SHEET
+ *
+ * What people write, and the members of struct nk_style behind it. The same
+ * thing has the same name everywhere: "handle" is what one drags, "mark" shows
+ * that something is on, "caret" is the place in a text. A name can stand for
+ * several members, bigger groups come first. A part has the beginnings of its
+ * members instead: "header." or "cursor_".
+ * Every member of neuklear_style_fields.c needs a name of its own here.
+ * ===============================================================*/
+#define NK_NAME(name) {#name, #name, 0}
+#define NK_NAME_LAST {0, 0, 0}
+#define NK_NAMES_STATES \
+    {"normal", "normal", 0}, {"hover", "hover", 0}, {"active", "active", 0}
+#define NK_NAMES_TEXT \
+    {"text", "text_normal text_hover text_active", 0}, \
+    NK_NAME(text_normal), NK_NAME(text_hover), NK_NAME(text_active)
+#define NK_NAMES_LABEL \
+    {"text", "label_normal label_hover label_active", 0}, \
+    {"text_normal", "label_normal", 0}, {"text_hover", "label_hover", 0}, \
+    {"text_active", "label_active", 0}
+#define NK_NAME_BORDER {"border", "border border_color", 0}
+#define NK_NAMES_FACTORS NK_NAME(color_factor), NK_NAME(disabled_factor)
+
+NK_GLOBAL const struct nk_style_name nk_names_text[] = {
+    NK_NAME(color), NK_NAME(padding), NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_link[] = {
+    NK_NAMES_TEXT, NK_NAME(underline), NK_NAME(underline_thickness),
+    NK_NAME(padding), NK_NAME(touch_padding), NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_button[] = {
+    {"background", "normal hover active text_background", 0}, NK_NAMES_STATES,
+    NK_NAMES_TEXT, NK_NAME(text_background), NK_NAME_BORDER, NK_NAME(rounding),
+    NK_NAME(padding), NK_NAME(image_padding), NK_NAME(touch_padding),
+    {"align", "text_alignment", 0},
+    {"background_factor", "color_factor_background", 0},
+    {"text_factor", "color_factor_text", 0}, NK_NAME(disabled_factor), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_toggle[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES,
+    {"mark", "cursor_normal cursor_hover", 0},
+    {"mark_normal", "cursor_normal", 0}, {"mark_hover", "cursor_hover", 0},
+    NK_NAME(symbol), NK_NAME(symbol_color), NK_NAMES_TEXT, NK_NAME(text_background),
+    NK_NAME_BORDER, NK_NAME(rounding), NK_NAME(padding), NK_NAME(touch_padding),
+    NK_NAME(spacing), {"align", "text_alignment", 0}, NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_selectable[] = {
+    {"background", "normal hover pressed", 0}, NK_NAME(normal), NK_NAME(hover),
+    {"active", "pressed", 0},
+    {"selected", "normal_active hover_active pressed_active", 0},
+    {"selected_normal", "normal_active", 0}, {"selected_hover", "hover_active", 0},
+    {"selected_active", "pressed_active", 0},
+    {"text", "text_normal text_hover text_pressed", 0},
+    NK_NAME(text_normal), NK_NAME(text_hover), {"text_active", "text_pressed", 0},
+    {"text_selected", "text_normal_active text_hover_active text_pressed_active", 0},
+    {"text_selected_normal", "text_normal_active", 0},
+    {"text_selected_hover", "text_hover_active", 0},
+    {"text_selected_active", "text_pressed_active", 0},
+    NK_NAME(text_background), NK_NAME(rounding), NK_NAME(padding),
+    NK_NAME(touch_padding), NK_NAME(image_padding), {"align", "text_alignment", 0},
+    NK_NAMES_FACTORS, NK_NAME_LAST
+};
+/* The buttons at both ends: "less" is left or up, "more" right or down. */
+#define NK_NAMES_BUTTONS \
+    {"buttons", "inc_button. dec_button.", nk_names_button}, \
+    {"button_less", "dec_button.", nk_names_button}, \
+    {"button_more", "inc_button.", nk_names_button}
+#define NK_NAMES_ENDS NK_NAME(show_buttons), NK_NAMES_BUTTONS, \
+    {"symbol_less", "dec_symbol", 0}, {"symbol_more", "inc_symbol", 0}
+
+NK_GLOBAL const struct nk_style_name nk_names_slider_bar[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME(height),
+    NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_slider_handle[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME(size),
+    NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_slider[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES,
+    {"filled", "bar_filled", 0}, NK_NAME_BORDER, NK_NAME(rounding),
+    NK_NAME(padding), NK_NAME(spacing), {"bar", "bar_", nk_names_slider_bar},
+    {"handle", "cursor_", nk_names_slider_handle}, NK_NAMES_ENDS, NK_NAMES_FACTORS,
+    NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_knob_dial[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME_BORDER,
+    NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_knob_mark[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME(width),
+    NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_knob[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME_BORDER,
+    NK_NAME(padding), NK_NAME(spacing), {"dial", "knob_", nk_names_knob_dial},
+    {"mark", "cursor_", nk_names_knob_mark}, NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_progress_filled[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME_BORDER,
+    NK_NAME(rounding), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_progress[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME_BORDER,
+    NK_NAME(rounding), NK_NAME(padding),
+    {"filled", "cursor_", nk_names_progress_filled}, NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_scrollbar_handle[] = {
+    {"background", "cursor_normal cursor_hover cursor_active", 0},
+    {"normal", "cursor_normal", 0}, {"hover", "cursor_hover", 0},
+    {"active", "cursor_active", 0}, {"border", "border_cursor cursor_border_color", 0},
+    {"rounding", "rounding_cursor", 0}, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_scrollbar[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAME_BORDER,
+    NK_NAME(rounding), NK_NAME(padding), {"handle", "", nk_names_scrollbar_handle},
+    NK_NAMES_ENDS, NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_edit[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAMES_TEXT,
+    {"selected", "selected_normal selected_hover", 0},
+    NK_NAME(selected_normal), NK_NAME(selected_hover),
+    {"text_selected", "selected_text_normal selected_text_hover", 0},
+    {"text_selected_normal", "selected_text_normal", 0},
+    {"text_selected_hover", "selected_text_hover", 0},
+    {"caret", "cursor_normal cursor_hover", 0},
+    {"caret_normal", "cursor_normal", 0}, {"caret_hover", "cursor_hover", 0},
+    {"text_caret", "cursor_text_normal cursor_text_hover", 0},
+    {"text_caret_normal", "cursor_text_normal", 0},
+    {"text_caret_hover", "cursor_text_hover", 0}, {"caret_width", "cursor_size", 0},
+    NK_NAME_BORDER, NK_NAME(rounding), NK_NAME(padding), NK_NAME(row_padding),
+    NK_NAME(scrollbar_size), {"scrollbar", "scrollbar.", nk_names_scrollbar},
+    NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_property[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAMES_LABEL,
+    NK_NAME_BORDER, NK_NAME(rounding), NK_NAME(padding), NK_NAMES_BUTTONS,
+    {"symbol_less", "sym_left", 0}, {"symbol_more", "sym_right", 0},
+    {"edit", "edit.", nk_names_edit}, NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_chart[] = {
+    NK_NAME(background), NK_NAME(color), {"selected", "selected_color", 0},
+    NK_NAME_BORDER, NK_NAME(rounding), NK_NAME(padding), NK_NAME(show_markers),
+    NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_tree[] = {
+    NK_NAME(background), NK_NAME(text), NK_NAME_BORDER, NK_NAME(rounding),
+    NK_NAME(indent), NK_NAME(padding), NK_NAME(spacing),
+    {"symbol_open", "sym_maximize", 0}, {"symbol_closed", "sym_minimize", 0},
+    {"buttons", "tab_maximize_button. tab_minimize_button. "
+        "node_maximize_button. node_minimize_button.", nk_names_button},
+    {"tab_buttons", "tab_maximize_button. tab_minimize_button.", nk_names_button},
+    {"node_buttons", "node_maximize_button. node_minimize_button.", nk_names_button},
+    {"tab_button_open", "tab_maximize_button.", nk_names_button},
+    {"tab_button_closed", "tab_minimize_button.", nk_names_button},
+    {"node_button_open", "node_maximize_button.", nk_names_button},
+    {"node_button_closed", "node_minimize_button.", nk_names_button},
+    NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_combo[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAMES_LABEL,
+    {"symbol", "sym_normal sym_hover sym_active", 0},
+    {"symbol_normal", "sym_normal", 0}, {"symbol_hover", "sym_hover", 0},
+    {"symbol_active", "sym_active", 0},
+    {"symbol_color", "symbol_normal symbol_hover symbol_active", 0},
+    {"symbol_color_normal", "symbol_normal", 0},
+    {"symbol_color_hover", "symbol_hover", 0},
+    {"symbol_color_active", "symbol_active", 0},
+    NK_NAME_BORDER, NK_NAME(rounding), {"padding", "content_padding", 0},
+    NK_NAME(button_padding), NK_NAME(spacing), {"button", "button.", nk_names_button},
+    NK_NAMES_FACTORS, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_header[] = {
+    {"background", "normal hover active", 0}, NK_NAMES_STATES, NK_NAMES_LABEL,
+    NK_NAME(align), NK_NAME(padding), {"text_padding", "label_padding", 0},
+    NK_NAME(spacing), {"symbol_close", "close_symbol", 0},
+    {"symbol_open", "minimize_symbol", 0}, {"symbol_closed", "maximize_symbol", 0},
+    {"buttons", "close_button. minimize_button.", nk_names_button},
+    {"close_button", "close_button.", nk_names_button},
+    {"minimize_button", "minimize_button.", nk_names_button}, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_panel[] = {
+    NK_NAME_BORDER, NK_NAME(padding), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_tooltip[] = {
+    NK_NAME_BORDER, NK_NAME(padding), NK_NAME(origin), NK_NAME(offset),
+    NK_NAME(delay), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_window[] = {
+    {"background", "fixed_background background", 0},
+    {"background_window", "fixed_background", 0},
+    {"background_layout", "background", 0},
+    NK_NAME_BORDER, NK_NAME(rounding), NK_NAME(padding), NK_NAME(spacing),
+    NK_NAME(scaler), NK_NAME(min_size), NK_NAME(scrollbar_size),
+    {"row_padding", "min_row_height_padding", 0},
+    {"header", "header.", nk_names_header},
+    {"panels", "popup_ combo_ contextual_ menu_ group_ tooltip_", nk_names_panel},
+    {"popup", "popup_", nk_names_panel}, {"combo", "combo_", nk_names_panel},
+    {"contextual", "contextual_", nk_names_panel}, {"menu", "menu_", nk_names_panel},
+    {"group", "group_", nk_names_panel}, {"tooltip", "tooltip_", nk_names_tooltip},
+    NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_dock_tab[] = {
+    {"background", "tab_normal tab_hover tab_active", 0}, {"normal", "tab_normal", 0},
+    {"hover", "tab_hover", 0}, {"active", "tab_active", 0}, NK_NAMES_TEXT,
+    {"accent", "tab_accent", 0}, NK_NAME(accent_size), {"padding", "tab_padding", 0},
+    {"rounding", "tab_rounding", 0}, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_dock_splitter[] = {
+    NK_NAME(hover), NK_NAME(active), NK_NAME(size), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_dock_float[] = {
+    NK_NAME_BORDER, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_dock_guide[] = {
+    {"background", "normal hover", 0}, NK_NAME(normal), NK_NAME(hover),
+    {"border", "border", 0}, {"symbol_color", "symbol", 0}, NK_NAME(size),
+    NK_NAME(spacing), NK_NAME(rounding), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_dock_preview[] = {
+    {"background", "preview", 0}, {"border", "preview_border", 0}, NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_dock[] = {
+    NK_NAME(background), NK_NAME(bar), NK_NAME_BORDER,
+    {"tab", "", nk_names_dock_tab}, {"pin", "pin_normal pin_hover", 0},
+    NK_NAME(pin_normal), NK_NAME(pin_hover),
+    {"splitter", "splitter_", nk_names_dock_splitter},
+    {"float", "float_", nk_names_dock_float}, {"guide", "guide_", nk_names_dock_guide},
+    {"preview", "", nk_names_dock_preview}, NK_NAME(min_size), NK_NAME(edge_share),
+    NK_NAME(drag_distance), NK_NAME(slide_time), NK_NAME(hide_delay), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_focus[] = {
+    {"border", "border color", 0}, NK_NAME(rounding), NK_NAME(spacing), NK_NAME_LAST
+};
+NK_GLOBAL const struct nk_style_name nk_names_style[] = {
+    {"text", "text.", nk_names_text},
+    {"link", "link.", nk_names_link},
+    {"button", "button.", nk_names_button},
+    {"contextual_button", "contextual_button.", nk_names_button},
+    {"menu_button", "menu_button.", nk_names_button},
+    {"checkbox", "checkbox.", nk_names_toggle},
+    {"option", "option.", nk_names_toggle},
+    {"selectable", "selectable.", nk_names_selectable},
+    {"scrollbars", "scrollh. scrollv.", nk_names_scrollbar},
+    {"scrollbar_horizontal", "scrollh.", nk_names_scrollbar},
+    {"scrollbar_vertical", "scrollv.", nk_names_scrollbar},
+    {"slider", "slider.", nk_names_slider},
+    {"knob", "knob.", nk_names_knob},
+    {"progress", "progress.", nk_names_progress},
+    {"edit", "edit.", nk_names_edit},
+    {"property", "property.", nk_names_property},
+    {"chart", "chart.", nk_names_chart},
+    {"tree", "tab.", nk_names_tree},
+    {"combo", "combo.", nk_names_combo},
+    {"window", "window.", nk_names_window},
+    {"dock", "dock.", nk_names_dock},
+    {"focus", "focus.", nk_names_focus},
+    NK_NAME_LAST
+};
+
+#undef NK_NAME
+#undef NK_NAME_LAST
+#undef NK_NAMES_STATES
+#undef NK_NAMES_TEXT
+#undef NK_NAMES_LABEL
+#undef NK_NAME_BORDER
+#undef NK_NAMES_FACTORS
+#undef NK_NAMES_BUTTONS
+#undef NK_NAMES_ENDS
+
+/* The colors of nk_style_from_table(), in the order of enum nk_style_colors. */
+NK_GLOBAL const char *const nk_names_colors[] = {
+    "text", "window", "header", "border", "button", "button_hover", "button_active",
+    "toggle", "toggle_hover", "toggle_mark", "select", "selected", "slider",
+    "slider_handle", "slider_handle_hover", "slider_handle_active", "property",
+    "edit", "caret", "combo", "chart", "chart_color", "chart_selected", "scrollbar",
+    "scrollbar_handle", "scrollbar_handle_hover", "scrollbar_handle_active", "tree",
+    "knob", "knob_mark", "knob_mark_hover", "knob_mark_active"
+};
+/* does not compile when a color has no name */
+typedef char nk_check_color_names[
+    (NK_LEN(nk_names_colors) == NK_COLOR_COUNT) ? 1 : -1];
+
+NK_API const char*
+nk_style_color_name(enum nk_style_colors color)
+{
+    if ((int)color < 0 || color >= NK_COLOR_COUNT) return "";
+    return nk_names_colors[color];
+}
+
+/* ----------------------------------------------------------------- blocks */
+
+/* The whole style, where every name is a part. */
+NK_LIB void
+nk_sheet_top(struct nk_sheet_block *block)
+{
+    block->names = nk_names_style;
+    block->count = 1;
+    block->tops = 0;
+    block->at[0][0] = 0;
+}
+NK_LIB const struct nk_style_name*
+nk_sheet_find(const struct nk_sheet_block *block, struct nk_style_word word)
+{
+    const struct nk_style_name *name;
+    for (name = block->names; name->name; ++name)
+        if (nk_style_word_is(word, name->name)) return name;
+    return 0;
+}
+/* The word number "index" of a text with blanks in between. */
+NK_INTERN struct nk_style_word
+nk_sheet_word(const char *text, int index)
+{
+    struct nk_style_word word;
+    word.text = text;
+    word.len = 0;
+    for (;;) {
+        while (word.text[word.len] && word.text[word.len] != ' ') word.len++;
+        if (!index--) return word;
+        word.text += word.len;
+        word.len = 0;
+        if (!*word.text) return word;
+        word.text++;
+    }
+}
+NK_INTERN int
+nk_sheet_count_words(const char *text)
+{
+    int count = 1;
+    for (; *text; ++text) count += *text == ' ';
+    return count;
+}
+/* The beginnings of the members of a part, for each beginning of its owner. */
+NK_LIB void
+nk_sheet_enter(const struct nk_sheet_block *owner, const struct nk_style_name *part,
+    struct nk_sheet_block *block)
+{
+    const int words = nk_sheet_count_words(part->members);
+    int i, k, n;
+    NK_ASSERT(owner->count * words <= NK_SHEET_GROUP);
+    block->names = part->part;
+    block->count = owner->count * words;
+    block->tops = owner->tops ? owner->tops : words;
+    for (i = 0; i < block->count; ++i) {
+        const char *from = owner->at[i / words];
+        const struct nk_style_word word = nk_sheet_word(part->members, i % words);
+        for (n = 0; from[n]; ++n) block->at[i][n] = from[n];
+        for (k = 0; k < word.len; ++k) block->at[i][n++] = word.text[k];
+        block->at[i][n] = 0;
+    }
+}
+NK_LIB int
+nk_sheet_count_members(const struct nk_sheet_block *block, const struct nk_style_name *name)
+{
+    return block->count * nk_sheet_count_words(name->members);
+}
+/* The members behind a name, one after the other. Returns its number in the
+ * style, -1 behind the last one. */
+NK_LIB int
+nk_sheet_member(const struct nk_sheet_block *block, const struct nk_style_name *name,
+    int index, struct nk_style *style, struct nk_style_value *value)
+{
+    char full[NK_STYLE_NAME_SIZE];
+    const int words = nk_sheet_count_words(name->members);
+    struct nk_style_word word;
+    const char *from;
+    int n, k, member = -1;
+    if (index < 0 || index >= block->count * words) return -1;
+    from = block->at[index / words];
+    word = nk_sheet_word(name->members, index % words);
+    for (n = 0; from[n]; ++n) full[n] = from[n];
+    for (k = 0; k < word.len; ++k) full[n++] = word.text[k];
+    member = nk_style_find_member(style, full, n, value);
+    NK_ASSERT(member >= 0); /* a mistake in the tables above */
+    return member;
+}
+/* Finds "slider.handle" or, with a name, "slider.handle.hover". */
+NK_LIB nk_bool
+nk_sheet_find_path(struct nk_style_word path, struct nk_sheet_block *block,
+    const struct nk_style_name **name)
+{
+    struct nk_sheet_block owner;
+    if (name) *name = 0;
+    nk_sheet_top(block);
+    while (path.len) {
+        const struct nk_style_name *found;
+        struct nk_style_word word = path;
+        for (word.len = 0; word.len < path.len && path.text[word.len] != '.';) word.len++;
+        if ((name && *name) || !word.len || word.len + 1 == path.len) return nk_false;
+        found = nk_sheet_find(block, word);
+        if (!found) return nk_false;
+        if (found->part) {
+            owner = *block;
+            nk_sheet_enter(&owner, found, block);
+        } else if (name) *name = found;
+        else return nk_false;
+        if (word.len == path.len) break;
+        path.text += word.len + 1;
+        path.len -= word.len + 1;
+    }
+    return !name || *name;
+}
+
+/* ---------------------------------------------------------- all the names */
+
+/* Parts of the same kind have the same number. */
+NK_INTERN int
+nk_sheet_kind(const struct nk_style_name *names)
+{
+    NK_STORAGE const struct nk_style_name *const kinds[] = {
+        nk_names_button, nk_names_toggle, nk_names_scrollbar, nk_names_scrollbar_handle,
+        nk_names_edit, nk_names_panel};
+    int i;
+    for (i = 0; i < (int)NK_LEN(kinds); ++i) if (kinds[i] == names) return i;
+    return -1; /* the only one of its kind */
+}
+
+struct nk_sheet_search {int index; struct nk_style_entry *entry;};
+
+NK_INTERN nk_bool
+nk_sheet_search_names(struct nk_sheet_search *search, const struct nk_sheet_block *block,
+    int len, int depth)
+{
+    const struct nk_style_name *name;
+    struct nk_style_entry *entry = search->entry;
+    struct nk_sheet_block inside;
+    struct nk_style_value value;
+    int i, n;
+    for (name = block->names; name->name; ++name) {
+        for (n = len, i = 0; name->name[i]; ++i) entry->name[n++] = name->name[i];
+        entry->name[n] = 0;
+        if (!search->index--) {
+            entry->depth = depth;
+            entry->is_part = name->part != 0;
+            entry->count = nk_sheet_count_members(block, name);
+            entry->type = NK_STYLE_VALUE_NONE;
+            entry->kind = -1; /* nothing else is like it */
+            if (name->part) {
+                entry->kind = nk_sheet_kind(name->part);
+                return nk_true;
+            }
+            if (nk_style_word_is(nk_sheet_text_word(name->name), "border")) return nk_true;
+            nk_sheet_member(block, name, 0, 0, &value);
+            entry->type = value.type;
+            return nk_true;
+        }
+        if (!name->part) continue;
+        nk_sheet_enter(block, name, &inside);
+        entry->name[n++] = '.';
+        if (nk_sheet_search_names(search, &inside, n, depth + 1)) return nk_true;
+    }
     return nk_false;
+}
+NK_API nk_bool
+nk_style_get_entry(int index, struct nk_style_entry *entry)
+{
+    struct nk_sheet_search search;
+    struct nk_sheet_block top;
+    NK_ASSERT(entry);
+    if (!entry || index < 0) return nk_false;
+    search.index = index;
+    search.entry = entry;
+    nk_sheet_top(&top);
+    return nk_sheet_search_names(&search, &top, 0, 0);
+}
+NK_API nk_bool
+nk_style_entry_value(struct nk_style *style, const char *name, int index,
+    struct nk_style_value *value)
+{
+    struct nk_sheet_block block;
+    const struct nk_style_name *found;
+    NK_ASSERT(style);
+    NK_ASSERT(value);
+    if (!style || !name || !value ||
+        !nk_sheet_find_path(nk_sheet_text_word(name), &block, &found)) return nk_false;
+    return nk_sheet_member(&block, found, index, style, value) >= 0;
+}
+
+
+/* ===============================================================
+ *
+ *                          LINES OF A STYLE SHEET
+ *
+ * ===============================================================*/
+NK_LIB struct nk_style_word
+nk_sheet_text_word(const char *text)
+{
+    struct nk_style_word word;
+    word.text = text;
+    word.len = text ? nk_strlen(text) : 0;
+    return word;
+}
+NK_LIB nk_bool
+nk_sheet_same_word(struct nk_style_word a, struct nk_style_word b)
+{
+    int i;
+    if (a.len != b.len) return nk_false;
+    for (i = 0; i < a.len; ++i) if (a.text[i] != b.text[i]) return nk_false;
+    return nk_true;
+}
+/* The first thing that is said stays. */
+NK_LIB void
+nk_sheet_say(struct nk_style_report *report, int line, const char *message,
+    const char *word, int len)
+{
+    struct nk_text_writer out;
+    int i;
+    if (!report || report->line) return;
+    report->line = line;
+    nk_write_begin(&out, report->message, sizeof(report->message));
+    nk_write_text(&out, message);
+    if (word) {
+        /* long words are cut off, the message has to fit */
+        const int room = (int)sizeof(report->message) - (int)out.len - 8;
+        nk_write_text(&out, " \"");
+        for (i = 0; i < len && i < room; ++i) nk_write_char(&out, word[i]);
+        nk_write_text(&out, i < len ? "...\"" : "\"");
+    }
+    nk_write_end(&out);
+}
+NK_LIB void
+nk_sheet_read(struct nk_sheet_reader *reader, const char *text, nk_size len)
+{
+    reader->at = text;
+    reader->end = text + len;
+    reader->number = 0;
+}
+/* The blanks at both ends do not count. */
+NK_INTERN struct nk_style_word
+nk_sheet_trim(const char *at, const char *end)
+{
+    struct nk_style_word word;
+    while (at < end && nk_is_blank(*at)) ++at;
+    while (end > at && nk_is_blank(end[-1])) --end;
+    word.text = at;
+    word.len = (int)(end - at);
+    return word;
+}
+/* A comment begins with two slashes behind a blank, but not between quotes. */
+NK_INTERN const char*
+nk_sheet_find_comment(const char *at, const char *end)
+{
+    const char *start = at;
+    nk_bool quoted = nk_false;
+    for (; at + 1 < end; ++at) {
+        if (*at == '"') quoted = !quoted;
+        else if (!quoted && at[0] == '/' && at[1] == '/' &&
+            (at == start || nk_is_blank(at[-1]))) return at;
+    }
+    return end;
+}
+/* "program" and "module" stand in front of a name of their own. */
+NK_LIB nk_bool
+nk_sheet_is_own(struct nk_style_word word)
+{
+    return nk_style_word_is(word, "program") || nk_style_word_is(word, "module");
+}
+NK_LIB nk_bool
+nk_sheet_next_line(struct nk_sheet_reader *reader, struct nk_sheet_line *line)
+{
+    struct nk_style_word all, word;
+    const char *at, *end;
+    if (reader->at >= reader->end) return nk_false;
+    nk_zero_struct(*line);
+    line->begin = reader->at;
+    while (reader->at < reader->end && *reader->at != '\n') reader->at++;
+    end = nk_sheet_find_comment(line->begin, reader->at);
+    line->has_comment = end < reader->at;
+    if (reader->at < reader->end) reader->at++;
+    line->end = reader->at;
+    line->number = ++reader->number;
+
+    all = nk_sheet_trim(line->begin, end);
+    if (!all.len) return nk_true;
+    if (nk_style_word_is(all, "}")) {
+        line->type = NK_SHEET_CLOSE;
+        return nk_true;
+    }
+    at = all.text;
+    end = at + all.len;
+    if (end[-1] == '}') line->wrong = "a } needs a line of its own";
+    line->type = NK_SHEET_VALUE;
+    if (end[-1] == '{') {
+        line->type = NK_SHEET_OPEN;
+        all = nk_sheet_trim(at, end - 1);
+        end = at + all.len;
+    }
+    line->name = nk_style_next_word(&at, end);
+    line->value = nk_sheet_trim(at, end);
+    if (!line->name.len) line->wrong = "a block needs a name";
+    if (nk_sheet_is_own(line->name) && line->type == NK_SHEET_OPEN) {
+        if (!line->value.len) line->wrong = "whose values are these? The name is missing";
+        return nk_true;
+    }
+    word = nk_style_next_word(&at, end);
+    if (nk_style_word_is(word, "like")) {
+        line->like = nk_style_next_word(&at, end);
+        if (!line->like.len || nk_style_next_word(&at, end).len)
+            line->wrong = "one name belongs behind like";
+        if (line->type == NK_SHEET_VALUE) line->type = NK_SHEET_LIKE;
+    } else if (line->type == NK_SHEET_OPEN) {
+        if (word.len) line->wrong = "only like can stand between a name and {";
+    } else if (!word.len && !line->wrong) line->wrong = "the value is missing behind";
+    return nk_true;
+}
+/* The next part of a value: a word, or a function with all that is in it. */
+NK_LIB struct nk_style_word
+nk_sheet_next_value(const char **at, const char *end)
+{
+    struct nk_style_word word;
+    int inside = 0;
+    while (*at < end && nk_is_blank(**at)) (*at)++;
+    word.text = *at;
+    while (*at < end && (inside > 0 || !nk_is_blank(**at))) {
+        if (**at == '(') ++inside;
+        if (**at == ')') --inside;
+        (*at)++;
+    }
+    word.len = (int)(*at - word.text);
+    return word;
+}
+/* "lighter(panel, 5%)" or just "panel" */
+NK_API nk_bool
+nk_style_read_tint(const char *text, int len, struct nk_style_tint *tint)
+{
+    static const char *const names[] = {"", "lighter", "darker", "alpha"};
+    struct nk_style_word word, name;
+    int open = 0, comma, how;
+    word.text = text;
+    word.len = len;
+    tint->how = NK_STYLE_TINT_NONE;
+    tint->percent = 0;
+    tint->color = text;
+    tint->color_len = len;
+    while (open < len && text[open] != '(') ++open;
+    if (open == len) return len > 0;
+    name = word;
+    name.len = open;
+    for (how = 1; how < (int)NK_LEN(names); ++how)
+        if (nk_style_word_is(name, names[how])) break;
+    if (how == (int)NK_LEN(names) || text[len - 1] != ')') return nk_false;
+    for (comma = open; comma < len && text[comma] != ','; ) ++comma;
+    if (comma == len) return nk_false;
+    word = nk_sheet_trim(text + comma + 1, text + len - 1);
+    if (word.len < 2 || word.text[word.len - 1] != '%') return nk_false;
+    word.len--;
+    if (!nk_style_read_number(word, &tint->percent) ||
+        tint->percent < 0 || tint->percent > 100) return nk_false;
+    word = nk_sheet_trim(text + open + 1, text + comma);
+    for (open = 0; open < word.len; ++open) /* one inside of another is too much */
+        if (word.text[open] == '(' || nk_is_blank(word.text[open])) return nk_false;
+    tint->how = (enum nk_style_tint_type)how;
+    tint->color = word.text;
+    tint->color_len = word.len;
+    return word.len > 0;
+}
+NK_API struct nk_color
+nk_style_tint_color(const struct nk_style_tint *tint, struct nk_color color)
+{
+    const float share = tint->percent / 100;
+    const float to = tint->how == NK_STYLE_TINT_LIGHTER ? 255.0f : 0.0f;
+    if (tint->how == NK_STYLE_TINT_NONE) return color;
+    if (tint->how == NK_STYLE_TINT_ALPHA) {
+        color.a = (nk_byte)(255 * share + 0.5f);
+        return color;
+    }
+    color.r = (nk_byte)(color.r + (to - color.r) * share + 0.5f);
+    color.g = (nk_byte)(color.g + (to - color.g) * share + 0.5f);
+    color.b = (nk_byte)(color.b + (to - color.b) * share + 0.5f);
+    return color;
+}
+NK_LIB void
+nk_sheet_write_word(struct nk_text_writer *out, struct nk_style_word word)
+{
+    int i;
+    for (i = 0; i < word.len; ++i) nk_write_char(out, word.text[i]);
+}
+
+
+/* ===============================================================
+ *
+ *                          COLORS OF A SHEET
+ *
+ * Finds a color by its name, also through other names and shades.
+ * ===============================================================*/
+NK_LIB struct nk_sheet_color*
+nk_sheet_named_color(struct nk_sheet *sheet, struct nk_style_word name)
+{
+    int i;
+    for (i = 0; i < sheet->color_count; ++i)
+        if (nk_sheet_same_word(sheet->colors[i].name, name)) return &sheet->colors[i];
+    return 0;
+}
+NK_INTERN int
+nk_sheet_common_color(struct nk_style_word name)
+{
+    int i;
+    for (i = 0; i < NK_COLOR_COUNT; ++i)
+        if (nk_style_word_is(name, nk_style_color_name((enum nk_style_colors)i))) return i;
+    return -1;
+}
+NK_LIB nk_bool
+nk_sheet_is_path(struct nk_style_word word)
+{
+    int i;
+    for (i = 0; i < word.len; ++i) if (word.text[i] == '.') return nk_true;
+    return nk_false;
+}
+/* The color "button.hover" stands for: the first member of the name with one. */
+NK_INTERN int
+nk_sheet_color_member(struct nk_style_word path, struct nk_style *style,
+    struct nk_style_value *value)
+{
+    struct nk_sheet_block block;
+    const struct nk_style_name *name;
+    int i, member;
+    if (!nk_sheet_find_path(path, &block, &name)) return -1;
+    for (i = 0; (member = nk_sheet_member(&block, name, i, style, value)) >= 0; ++i)
+        if (value->type == NK_STYLE_VALUE_COLOR || value->type == NK_STYLE_VALUE_ITEM)
+            return member;
+    return -1;
+}
+/* Whether a color can be meant. Says what is wrong if not. */
+NK_LIB nk_bool
+nk_sheet_check_color(struct nk_sheet *sheet, struct nk_style_word word, int line)
+{
+    struct nk_style_tint tint;
+    struct nk_style_value value;
+    struct nk_color color;
+    struct nk_style_word name;
+    if (!word.len || !nk_style_read_tint(word.text, word.len, &tint)) {
+        nk_sheet_say(sheet->report, line, "this is no color:", word.text, word.len);
+        return nk_false;
+    }
+    name.text = tint.color;
+    name.len = tint.color_len;
+    if (name.text[0] == '#') {
+        if (nk_style_read_color(name, &color)) return nk_true;
+        nk_sheet_say(sheet->report, line, "a color is #rrggbb or #rrggbbaa, not",
+            name.text, name.len);
+        return nk_false;
+    }
+    if (nk_style_word_is(name, "transparent") || nk_sheet_named_color(sheet, name) ||
+        nk_sheet_common_color(name) >= 0) return nk_true;
+    if (nk_sheet_is_path(name) && nk_sheet_color_member(name, 0, &value) >= 0) return nk_true;
+    nk_sheet_say(sheet->report, line, "there is no color", name.text, name.len);
+    return nk_false;
+}
+/* Follows "like" to the line that has the value. Returns the member where the way
+ * ends, -1 in a ring. */
+NK_LIB int
+nk_sheet_follow(const struct nk_sheet *sheet, int member, int *depth)
+{
+    while (sheet->members[member].rank && sheet->members[member].like >= 0) {
+        if (++*depth > NK_SHEET_STEPS) return -1;
+        member = sheet->members[member].like;
+    }
+    return member;
+}
+/* Works out a color. Without a sheet only elements of the style are known. */
+NK_LIB nk_bool
+nk_sheet_find_color(struct nk_sheet *sheet, struct nk_style *style,
+    struct nk_style_word word, int depth, struct nk_color *color)
+{
+    struct nk_style_tint tint;
+    struct nk_style_word name;
+    const struct nk_sheet_color *named;
+    if (++depth > NK_SHEET_STEPS || !word.len ||
+        !nk_style_read_tint(word.text, word.len, &tint)) return nk_false;
+    name.text = tint.color;
+    name.len = tint.color_len;
+    if (name.text[0] == '#') {
+        if (!nk_style_read_color(name, color)) return nk_false;
+    } else if (nk_style_word_is(name, "transparent")) {
+        *color = nk_rgba(0, 0, 0, 0);
+    } else if (nk_sheet_is_path(name)) {
+        struct nk_style_value value;
+        const struct nk_color *found;
+        int member;
+        if (sheet && !sheet->has_start) return nk_false; /* it is being made */
+        member = nk_sheet_color_member(name, sheet ? &sheet->start : style, &value);
+        if (member < 0) return nk_false;
+        if (sheet) {
+            member = nk_sheet_follow(sheet, member, &depth);
+            if (member < 0) return nk_false;
+            if (sheet->members[member].rank) {
+                if (!nk_sheet_find_color(sheet, style, sheet->members[member].value,
+                    depth, color)) return nk_false;
+                *color = nk_style_tint_color(&tint, *color);
+                return nk_true;
+            }
+            nk_style_get_value(&sheet->start, member, &value);
+        }
+        found = nk_style_value_color(&value);
+        *color = found ? *found : nk_rgba(0, 0, 0, 0); /* an image */
+    } else if (!sheet) {
+        return nk_false;
+    } else if ((named = nk_sheet_named_color(sheet, name)) != 0) {
+        if (!nk_sheet_find_color(sheet, style, named->value, depth, color)) return nk_false;
+    } else {
+        const int common = nk_sheet_common_color(name);
+        if (common < 0) return nk_false;
+        *color = sheet->table[common];
+    }
+    *color = nk_style_tint_color(&tint, *color);
+    return nk_true;
+}
+
+
+/* ===============================================================
+ *
+ *                          LINES INTO MEMBERS
+ *
+ * Reads one layer: which line gives which member its value.
+ * ===============================================================*/
+enum nk_sheet_level_type {
+    NK_SHEET_LEVEL_TOP, NK_SHEET_LEVEL_PART, NK_SHEET_LEVEL_COLORS,
+    NK_SHEET_LEVEL_OWN, NK_SHEET_LEVEL_UNKNOWN
+};
+struct nk_sheet_level {
+    enum nk_sheet_level_type type;
+    struct nk_sheet_block block;    /* of a part */
+    struct nk_style_word owner;     /* of the values of a program */
+    int line;
+};
+
+NK_LIB nk_bool
+nk_sheet_fail(struct nk_sheet *sheet, int line, const char *message,
+    struct nk_style_word word)
+{
+    nk_sheet_say(sheet->report, line, message, word.text, word.len);
+    return nk_false;
+}
+/* An unknown name is no error: the sheet may be made for a newer version. */
+NK_INTERN void
+nk_sheet_note(struct nk_sheet *sheet, struct nk_style_report *note, int layer, int line,
+    const char *message, struct nk_style_word word)
+{
+    if (!note || note->line) return;
+    nk_sheet_say(note, line, message, word.text, word.len);
+    NK_MEMCPY(note->file, sheet->layers[layer].name, sizeof(note->file));
+}
+/* The smaller the stronger: "scrollbar_vertical" with all that is in it before
+ * "scrollbars", a part inside of a part before the outer one, a single part before
+ * a group, a value before "like", one member before several. */
+NK_INTERN int
+nk_sheet_rank(const struct nk_sheet_block *block, nk_bool like, int size)
+{
+    return block->tops << 24 | (NK_STYLE_NAME_SIZE - nk_strlen(block->at[0])) << 13 | block->count << 8 |
+        (like ? 128 : 0) | (size + 1);
+}
+NK_INTERN nk_bool
+nk_sheet_choose(struct nk_sheet *sheet, int member, const struct nk_sheet_choice *choice)
+{
+    struct nk_sheet_choice *old = &sheet->members[member];
+    if (old->rank && (old->layer < choice->layer || old->rank < choice->rank)) return nk_true;
+    if (old->rank == choice->rank && old->layer == choice->layer && old->line != choice->line)
+        return nk_false;
+    *old = *choice;
+    return nk_true;
+}
+/* Whether the value can be one of this type. Colors are checked by name. */
+NK_INTERN nk_bool
+nk_sheet_check_value(struct nk_sheet *sheet, enum nk_style_value_type type,
+    struct nk_style_word text, int line)
+{
+    const char *at = text.text, *end = text.text + text.len;
+    struct nk_style_word word = nk_sheet_next_value(&at, end);
+    const char *name;
+    float number;
+    int i;
+    switch (type) {
+    case NK_STYLE_VALUE_COLOR:
+    case NK_STYLE_VALUE_ITEM:
+        if (!nk_sheet_check_color(sheet, word, line)) return nk_false;
+        break;
+    case NK_STYLE_VALUE_NUMBER:
+    case NK_STYLE_VALUE_FACTOR:
+    case NK_STYLE_VALUE_PAIR:
+        if (!nk_style_read_number(word, &number))
+            return nk_sheet_fail(sheet, line, "this is no number:", word);
+        word = nk_sheet_next_value(&at, end);
+        if (!word.len) return nk_true;
+        if (type != NK_STYLE_VALUE_PAIR)
+            return nk_sheet_fail(sheet, line, "only one number belongs here, not", text);
+        if (!nk_style_read_number(word, &number))
+            return nk_sheet_fail(sheet, line, "this is no number:", word);
+        break;
+    default:
+        for (i = 0; (name = nk_style_choice_name(type, i)) != 0; ++i)
+            if (nk_style_word_is(word, name)) break;
+        if (!name) return nk_sheet_fail(sheet, line, "this value does not exist here:", word);
+        break;
+    }
+    word = nk_sheet_next_value(&at, end);
+    return !word.len || nk_sheet_fail(sheet, line, "this is too much:", word);
+}
+/* "border 1 line": the number is for the widths, the color for the colors. */
+NK_INTERN nk_bool
+nk_sheet_read_border(struct nk_sheet *sheet, const struct nk_sheet_block *block,
+    const struct nk_style_name *name, const struct nk_sheet_line *line,
+    struct nk_sheet_choice *choice)
+{
+    const char *at = line->value.text, *end = at + line->value.len;
+    struct nk_style_value value;
+    int part, member, i;
+    int had[2];
+    had[0] = had[1] = 0;
+    for (part = 0; part < 3; ++part) {
+        float number;
+        int is_color, fits = 0;
+        choice->value = nk_sheet_next_value(&at, end);
+        if (!choice->value.len) return nk_true;
+        is_color = !nk_style_read_number(choice->value, &number);
+        if (had[is_color]++)
+            return nk_sheet_fail(sheet, line->number, "a border has one width and one color, not",
+                line->value);
+        if (is_color && !nk_sheet_check_color(sheet, choice->value, line->number))
+            return nk_false;
+        for (i = 0; (member = nk_sheet_member(block, name, i, 0, &value)) >= 0; ++i) {
+            if ((value.type == NK_STYLE_VALUE_NUMBER) == is_color) continue;
+            fits = 1;
+            if (!nk_sheet_choose(sheet, member, choice))
+                return nk_sheet_fail(sheet, line->number, "this is written twice:", line->name);
+        }
+        if (!fits) return nk_sheet_fail(sheet, line->number,
+            "this border has only a color, not a width:", choice->value);
+    }
+    return nk_true;
+}
+NK_INTERN nk_bool
+nk_sheet_read_value(struct nk_sheet *sheet, const struct nk_sheet_block *block,
+    const struct nk_style_name *name, const struct nk_sheet_line *line, int layer)
+{
+    struct nk_sheet_choice choice;
+    struct nk_style_value value;
+    int i, member;
+    choice.value = line->value;
+    choice.like = -1;
+    choice.line = line->number;
+    choice.layer = layer;
+    choice.rank = nk_sheet_rank(block, nk_false,
+        nk_sheet_count_members(block, name) / block->count);
+    if (nk_style_word_is(line->name, "border"))
+        return nk_sheet_read_border(sheet, block, name, line, &choice);
+    for (i = 0; (member = nk_sheet_member(block, name, i, 0, &value)) >= 0; ++i) {
+        if (!i && !nk_sheet_check_value(sheet, value.type, line->value, line->number))
+            return nk_false;
+        if (!nk_sheet_choose(sheet, member, &choice))
+            return nk_sheet_fail(sheet, line->number, "this is written twice:", line->name);
+    }
+    return nk_true;
+}
+/* All members of the block come from the first part of the other one. */
+NK_INTERN nk_bool
+nk_sheet_read_like(struct nk_sheet *sheet, const struct nk_sheet_block *block,
+    const struct nk_sheet_block *other, const struct nk_sheet_choice *like)
+{
+    const struct nk_style_name *name;
+    struct nk_style_value value;
+    int i, member;
+    for (name = block->names; name->name; ++name) {
+        const int size = nk_sheet_count_members(other, name) / other->count;
+        if (name->part) {
+            struct nk_sheet_block inside, other_inside;
+            nk_sheet_enter(block, name, &inside);
+            nk_sheet_enter(other, name, &other_inside);
+            if (inside.count > block->count) continue; /* each part comes on its own */
+            if (!nk_sheet_read_like(sheet, &inside, &other_inside, like)) return nk_false;
+            continue;
+        }
+        for (i = 0; (member = nk_sheet_member(block, name, i, 0, &value)) >= 0; ++i) {
+            struct nk_sheet_choice choice = *like;
+            choice.like = nk_sheet_member(other, name, i % size, 0, &value);
+            if (!nk_sheet_choose(sheet, member, &choice)) return nk_false;
+        }
+    }
+    return nk_true;
+}
+NK_INTERN nk_bool
+nk_sheet_read_part(struct nk_sheet *sheet, const struct nk_sheet_block *block,
+    const struct nk_sheet_line *line, int layer)
+{
+    struct nk_sheet_block other;
+    struct nk_sheet_choice choice;
+    if (!line->like.len) return nk_true;
+    if (!nk_sheet_find_path(line->like, &other, 0))
+        return nk_sheet_fail(sheet, line->number, "there is no part", line->like);
+    if (other.names != block->names)
+        return nk_sheet_fail(sheet, line->number, "this is of another kind than its block:",
+            line->like);
+    nk_zero_struct(choice);
+    choice.line = line->number;
+    choice.layer = layer;
+    choice.rank = nk_sheet_rank(block, nk_true, 0);
+    return nk_sheet_read_like(sheet, block, &other, &choice) ||
+        nk_sheet_fail(sheet, line->number, "this is written twice:", line->name);
+}
+NK_INTERN nk_bool
+nk_sheet_add_color(struct nk_sheet *sheet, const struct nk_sheet_line *line, int layer)
+{
+    struct nk_sheet_color *old = nk_sheet_named_color(sheet, line->name), *color;
+    if (nk_style_word_is(line->name, "transparent") || nk_sheet_is_path(line->name) ||
+        line->name.text[0] == '#')
+        return nk_sheet_fail(sheet, line->number, "a color cannot have this name:", line->name);
+    if (old && old->layer == layer)
+        return nk_sheet_fail(sheet, line->number, "this is written twice:", line->name);
+    if (old) return nk_true; /* the upper layer has its own */
+    if (sheet->color_count == NK_SHEET_COLORS)
+        return nk_sheet_fail(sheet, line->number, "there are too many colors with", line->name);
+    color = &sheet->colors[sheet->color_count++];
+    color->name = line->name;
+    color->value = line->value;
+    color->line = line->number;
+    color->layer = layer;
+    return nk_true;
+}
+/* A value of a program is stored ready for use: names of colors are lost later. */
+NK_INTERN nk_bool
+nk_sheet_read_own_line(struct nk_sheet *sheet, struct nk_context *ctx,
+    struct nk_style *style, struct nk_style_word owner, const struct nk_sheet_line *line)
+{
+    const struct nk_style_own_value *own = nk_style_find_own(ctx, owner, line->name);
+    struct nk_style_word value = line->value;
+    struct nk_text_writer out;
+    struct nk_color color;
+    char ready[16];
+    if (own && !nk_sheet_check_value(sheet, own->type, value, line->number)) return nk_false;
+    if ((!own || own->type == NK_STYLE_VALUE_COLOR) &&
+        nk_sheet_find_color(sheet, style, value, 0, &color)) {
+        nk_write_begin(&out, ready, sizeof(ready));
+        nk_style_write_color(&out, color);
+        nk_write_end(&out);
+        value = nk_sheet_text_word(ready + 1); /* without the blank */
+    } else if (own && own->type == NK_STYLE_VALUE_COLOR)
+        return nk_sheet_fail(sheet, line->number, "this color goes round in a ring:", value);
+    nk_style_add_own(ctx, owner, line->name, value);
+    return nk_true;
+}
+/* "style" and "base" stand outside of all blocks, everything else in one. */
+NK_INTERN nk_bool
+nk_sheet_read_top(struct nk_sheet *sheet, const struct nk_sheet_line *line,
+    int *statements)
+{
+    const int first = !*statements;
+    ++*statements;
+    if (nk_style_word_is(line->name, "style")) return nk_true;
+    if (first) return nk_sheet_fail(sheet, line->number,
+        "a sheet begins with: style \"Name\", not with", line->name);
+    if (nk_style_word_is(line->name, "base")) return nk_true;
+    return nk_sheet_fail(sheet, line->number, "this belongs into a block:", line->name);
+}
+NK_INTERN nk_bool
+nk_sheet_open(struct nk_sheet *sheet, const struct nk_sheet_level *owner,
+    const struct nk_sheet_line *line, int layer, enum nk_sheet_run run,
+    struct nk_style_report *note, struct nk_sheet_level *level)
+{
+    const struct nk_style_name *name;
+    level->line = line->number;
+    level->type = NK_SHEET_LEVEL_UNKNOWN;
+    if (owner->type == NK_SHEET_LEVEL_UNKNOWN) return nk_true;
+    if (owner->type == NK_SHEET_LEVEL_TOP && nk_sheet_is_own(line->name)) {
+        level->type = NK_SHEET_LEVEL_OWN;
+        level->owner = line->value;
+        return nk_true;
+    }
+    if (owner->type == NK_SHEET_LEVEL_TOP && nk_style_word_is(line->name, "colors")) {
+        level->type = NK_SHEET_LEVEL_COLORS;
+        return nk_true;
+    }
+    if (owner->type == NK_SHEET_LEVEL_TOP || owner->type == NK_SHEET_LEVEL_PART) {
+        struct nk_sheet_block top;
+        const struct nk_sheet_block *block = &owner->block;
+        if (owner->type == NK_SHEET_LEVEL_TOP) {
+            nk_sheet_top(&top);
+            block = &top;
+        }
+        name = nk_sheet_find(block, line->name);
+        if (name && name->part) {
+            level->type = NK_SHEET_LEVEL_PART;
+            nk_sheet_enter(block, name, &level->block);
+            return run != NK_SHEET_RUN_MEMBERS ||
+                nk_sheet_read_part(sheet, &level->block, line, layer);
+        }
+        if (name) return nk_sheet_fail(sheet, line->number, "this is a value, not a block:",
+            line->name);
+    }
+    nk_sheet_note(sheet, note, layer, line->number, "nobody knows the part", line->name);
+    return nk_true;
+}
+NK_LIB nk_bool
+nk_sheet_read_layer(struct nk_sheet *sheet, int layer, enum nk_sheet_run run,
+    struct nk_context *ctx, struct nk_style *style, struct nk_style_report *note)
+{
+    struct nk_sheet_level levels[NK_SHEET_DEPTH];
+    struct nk_sheet_reader reader;
+    struct nk_sheet_line line;
+    int depth = 0, statements = 0;
+    levels[0].type = NK_SHEET_LEVEL_TOP;
+    nk_sheet_read(&reader, sheet->layers[layer].text, sheet->layers[layer].len);
+    while (nk_sheet_next_line(&reader, &line)) {
+        struct nk_sheet_level *level = &levels[depth];
+        const struct nk_style_name *name;
+        if (line.wrong) return nk_sheet_fail(sheet, line.number, line.wrong, line.name);
+        if (line.type == NK_SHEET_EMPTY) continue;
+        if (line.type == NK_SHEET_CLOSE) {
+            if (!depth--) {
+                nk_sheet_say(sheet->report, line.number, "this } closes nothing", 0, 0);
+                return nk_false;
+            }
+            continue;
+        }
+        if (!depth && !statements && !nk_sheet_read_top(sheet, &line, &statements))
+            return nk_false;
+        if (line.type != NK_SHEET_VALUE) {
+            if (depth + 1 == NK_SHEET_DEPTH)
+                return nk_sheet_fail(sheet, line.number, "too many blocks inside of each other:",
+                    line.name);
+            if (!nk_sheet_open(sheet, level, &line, layer, run, note, &levels[depth + 1]))
+                return nk_false;
+            if (line.type == NK_SHEET_OPEN) ++depth;
+            continue;
+        }
+        switch (level->type) {
+        case NK_SHEET_LEVEL_TOP:
+            if (!nk_sheet_read_top(sheet, &line, &statements)) return nk_false;
+            break;
+        case NK_SHEET_LEVEL_COLORS:
+            if (run == NK_SHEET_RUN_COLORS && !nk_sheet_add_color(sheet, &line, layer))
+                return nk_false;
+            break;
+        case NK_SHEET_LEVEL_OWN:
+            if (run == NK_SHEET_RUN_OWN &&
+                !nk_sheet_read_own_line(sheet, ctx, style, level->owner, &line)) return nk_false;
+            break;
+        case NK_SHEET_LEVEL_PART:
+            if (run != NK_SHEET_RUN_MEMBERS) break;
+            name = nk_sheet_find(&level->block, line.name);
+            if (name && name->part)
+                return nk_sheet_fail(sheet, line.number, "this is a block and needs a {:", line.name);
+            if (!name) nk_sheet_note(sheet, note, layer, line.number, "nobody knows the name",
+                line.name);
+            else if (!nk_sheet_read_value(sheet, &level->block, name, &line, layer))
+                return nk_false;
+            break;
+        case NK_SHEET_LEVEL_UNKNOWN:
+        default: break;
+        }
+    }
+    if (depth) {
+        nk_sheet_say(sheet->report, levels[depth].line, "the } of this block is missing", 0, 0);
+        return nk_false;
+    }
+    if (statements) return nk_true;
+    nk_sheet_say(sheet->report, 1, "a sheet begins with: style \"Name\"", 0, 0);
+    return nk_false;
+}
+
+
+/* ===============================================================
+ *
+ *                          READING A STYLE SHEET
+ *
+ * A sheet and its bases lie on top of each other as layers, the sheet itself is
+ * layer 0. The lines only say where a member gets its value from: the first layer
+ * that says anything about it wins, and in it the most exact name. The values
+ * are worked out afterwards, so the order of lines does not matter and a new
+ * "accent" in a sheet also changes what its base has painted with it.
+ * ===============================================================*/
+/* ------------------------------------------------------------------- bases */
+
+NK_LIB nk_bool
+nk_sheet_find_base(const char *text, nk_size len, struct nk_sheet_line *line)
+{
+    struct nk_sheet_reader reader;
+    int depth = 0;
+    nk_sheet_read(&reader, text, len);
+    while (nk_sheet_next_line(&reader, line)) {
+        if (line->type == NK_SHEET_OPEN) ++depth;
+        else if (line->type == NK_SHEET_CLOSE) --depth;
+        else if (!depth && line->type == NK_SHEET_VALUE &&
+            nk_style_word_is(line->name, "base")) return nk_true;
+    }
+    return nk_false;
+}
+/* Puts the base of the last layer below it. Everything ends at the classic look
+ * or at a text of nk_style_save(). */
+NK_INTERN nk_bool
+nk_sheet_add_bases(struct nk_sheet *sheet, const struct nk_style_bases *bases)
+{
+    for (;;) {
+        struct nk_sheet_layer *layer = &sheet->layers[sheet->layer_count - 1];
+        struct nk_sheet_line line;
+        const char *at;
+        int i, skipped;
+        NK_MEMCPY(sheet->report->file, layer->name, sizeof(layer->name));
+        if (!nk_sheet_find_base(layer->text, layer->len, &line) ||
+            nk_style_word_is(line.value, "classic")) return nk_true;
+        if (sheet->layer_count == NK_SHEET_LAYERS)
+            return nk_sheet_fail(sheet, line.number, "too many bases, or they go round in a ring:",
+                line.value);
+        ++layer;
+        layer->text = 0;
+        layer->len = 0;
+        for (i = 0; i < line.value.len && i + 1 < (int)sizeof(layer->name); ++i)
+            layer->name[i] = line.value.text[i];
+        layer->name[i] = 0;
+        if (bases && bases->find)
+            layer->text = bases->find(bases->userdata, layer->name, &layer->len);
+        if (!layer->text)
+            return nk_sheet_fail(sheet, line.number, "there is no style", line.value);
+        at = layer->text;
+        if (nk_style_is_old(&at, layer->text + layer->len, &skipped)) {
+            NK_MEMCPY(sheet->report->file, layer->name, sizeof(layer->name));
+            return nk_style_read_old(&sheet->start, layer->text, layer->text + layer->len,
+                sheet->report);
+        }
+        sheet->layer_count++;
+    }
+}
+
+/* ------------------------------------------------------------------ values */
+
+NK_INTERN nk_bool
+nk_sheet_run(struct nk_sheet *sheet, enum nk_sheet_run run, struct nk_context *ctx,
+    struct nk_style *style, struct nk_style_report *note)
+{
+    int i;
+    for (i = 0; i < sheet->layer_count; ++i) {
+        NK_MEMCPY(sheet->report->file, sheet->layers[i].name, sizeof(sheet->layers[i].name));
+        if (!nk_sheet_read_layer(sheet, i, run, ctx, style, note)) return nk_false;
+    }
+    return nk_true;
+}
+NK_INTERN nk_bool
+nk_sheet_ring(struct nk_sheet *sheet, int layer, int line, struct nk_style_word word)
+{
+    NK_MEMCPY(sheet->report->file, sheet->layers[layer].name, sizeof(sheet->layers[layer].name));
+    return nk_sheet_fail(sheet, line, "this goes round in a ring:", word);
+}
+/* The table of the classic look, with the colors that the sheet has renewed. */
+NK_INTERN nk_bool
+nk_sheet_make_start(struct nk_sheet *sheet, nk_bool on_old_text)
+{
+    struct nk_color table[NK_COLOR_COUNT];
+    nk_bool changed = nk_false;
+    int i;
+    for (i = 0; i < sheet->color_count; ++i) {
+        const struct nk_sheet_color *color = &sheet->colors[i];
+        if (!nk_sheet_check_color(sheet, color->value, color->line)) {
+            NK_MEMCPY(sheet->report->file, sheet->layers[color->layer].name,
+                sizeof(sheet->layers[color->layer].name));
+            return nk_false;
+        }
+    }
+    NK_MEMCPY(table, sheet->table, sizeof(table));
+    for (i = 0; i < NK_COLOR_COUNT; ++i) {
+        const struct nk_sheet_color *color = nk_sheet_named_color(sheet,
+            nk_sheet_text_word(nk_style_color_name((enum nk_style_colors)i)));
+        if (!color) continue;
+        changed = nk_true;
+        if (!nk_sheet_find_color(sheet, 0, color->value, 0, &table[i]))
+            return nk_sheet_ring(sheet, color->layer, color->line, color->name);
+    }
+    NK_MEMCPY(sheet->table, table, sizeof(table));
+    /* a text of nk_style_save() below has colors of its own */
+    if (changed && !on_old_text) nk_style_fill(&sheet->start, table);
+    sheet->has_start = nk_true;
+    return nk_true;
+}
+NK_INTERN nk_bool
+nk_sheet_make_style(struct nk_sheet *sheet, struct nk_style *style)
+{
+    struct nk_style_value value, from;
+    int i;
+    for (i = 0; i < sheet->color_count; ++i) {
+        struct nk_color color;
+        if (!nk_sheet_find_color(sheet, 0, sheet->colors[i].value, 0, &color))
+            return nk_sheet_ring(sheet, sheet->colors[i].layer, sheet->colors[i].line,
+                sheet->colors[i].name);
+    }
+    for (i = 0; nk_style_get_value(style, i, &value); ++i) {
+        const struct nk_sheet_choice *own = &sheet->members[i], *choice;
+        const char *at;
+        int depth = 0, member;
+        if (!own->rank) continue;
+        member = nk_sheet_follow(sheet, i, &depth);
+        if (member < 0)
+            return nk_sheet_ring(sheet, own->layer, own->line, nk_sheet_text_word("like"));
+        choice = &sheet->members[member];
+        if (!choice->rank) { /* the way ends below the sheet */
+            nk_style_get_value(&sheet->start, member, &from);
+            switch (value.type) {
+            case NK_STYLE_VALUE_COLOR:
+                *(struct nk_color*)value.data = *(struct nk_color*)from.data; break;
+            case NK_STYLE_VALUE_ITEM:
+                *(struct nk_style_item*)value.data = *(struct nk_style_item*)from.data; break;
+            case NK_STYLE_VALUE_NUMBER:
+            case NK_STYLE_VALUE_FACTOR:
+                *(float*)value.data = *(float*)from.data; break;
+            case NK_STYLE_VALUE_PAIR:
+                *(struct nk_vec2*)value.data = *(struct nk_vec2*)from.data; break;
+            default: nk_style_set_choice(&value, nk_style_get_choice(&from)); break;
+            }
+            continue;
+        }
+        if (value.type == NK_STYLE_VALUE_COLOR || value.type == NK_STYLE_VALUE_ITEM) {
+            struct nk_color color;
+            if (!nk_sheet_find_color(sheet, 0, choice->value, depth, &color))
+                return nk_sheet_ring(sheet, choice->layer, choice->line, choice->value);
+            if (value.type == NK_STYLE_VALUE_COLOR) *(struct nk_color*)value.data = color;
+            else *(struct nk_style_item*)value.data = nk_style_item_color(color);
+            continue;
+        }
+        at = choice->value.text;
+        if (value.type == NK_STYLE_VALUE_PAIR) {
+            nk_style_read_own(sheet, 0, value.type, choice->value, value.data);
+        } else nk_style_read_value(&value, &at, at + choice->value.len);
+    }
+    return nk_true;
+}
+/* A text of nk_style_save(): lines that Neuklear does not know are of programs. */
+NK_INTERN void
+nk_style_load_old_own(struct nk_context *ctx, const char *at, const char *end)
+{
+    struct nk_style_value value;
+    while (at < end) {
+        const char *line_end = at;
+        struct nk_style_word word, name, rest;
+        int i, dot = -1;
+        while (line_end < end && *line_end != '\n') ++line_end;
+        word = nk_style_next_word(&at, line_end);
+        for (i = 0; i < word.len; ++i) if (word.text[i] == '.') dot = i;
+        if (dot > 0 && word.text[0] != '#' &&
+            nk_style_find_member(0, word.text, word.len, &value) < 0) {
+            rest = nk_style_next_word(&at, line_end);
+            while (at < line_end) { /* all words up to the last one */
+                const struct nk_style_word next = nk_style_next_word(&at, line_end);
+                if (next.len) rest.len = (int)(next.text + next.len - rest.text);
+            }
+            name.text = word.text + dot + 1;
+            name.len = word.len - dot - 1;
+            word.len = dot;
+            if (rest.len && name.len) nk_style_add_own(ctx, word, name, rest);
+        }
+        at = line_end < end ? line_end + 1 : end;
+    }
+}
+/* Fills the style, which keeps its font and cursors. With a context the values of
+ * programs are read as well. */
+NK_LIB nk_bool
+nk_sheet_load_all(struct nk_sheet *sheet, struct nk_context *ctx, struct nk_style *style,
+    const char *text, nk_size len, const struct nk_style_bases *bases,
+    struct nk_style_report *report)
+{
+    struct nk_style_report own, note;
+    const struct nk_sheet_layer *old; /* a text of nk_style_save() below all layers */
+    int count;
+    if (!report) report = &own;
+    nk_zero_struct(*report);
+    nk_zero_struct(note);
+    nk_zero(sheet, sizeof(*sheet));
+    sheet->report = report;
+    sheet->layers[0].text = text;
+    sheet->layers[0].len = len;
+    sheet->layer_count = 1;
+    for (count = 0; count < NK_COLOR_COUNT; ++count)
+        sheet->table[count] = nk_style_table_color((enum nk_style_colors)count);
+    nk_style_fill(&sheet->start, 0);
+    if (!nk_sheet_add_bases(sheet, bases)) return nk_false;
+    old = &sheet->layers[sheet->layer_count];
+    if (!nk_sheet_run(sheet, NK_SHEET_RUN_COLORS, 0, 0, 0) ||
+        !nk_sheet_make_start(sheet, old->text != 0) ||
+        !nk_sheet_run(sheet, NK_SHEET_RUN_MEMBERS, 0, 0, &note)) return nk_false;
+    *style = sheet->start;
+    if (!nk_sheet_make_style(sheet, style)) return nk_false;
+    if (ctx && !nk_sheet_run(sheet, NK_SHEET_RUN_OWN, ctx, style, 0)) return nk_false;
+    if (ctx && old->text) nk_style_load_old_own(ctx, old->text, old->text + old->len);
+    *report = note;
+    return nk_true;
+}
+NK_LIB nk_bool
+nk_sheet_load(struct nk_sheet *sheet, struct nk_style *style, const char *text,
+    nk_size len, const struct nk_style_bases *bases, struct nk_style_report *report)
+{
+    return nk_sheet_load_all(sheet, 0, style, text, len, bases, report);
+}
+NK_API nk_bool
+nk_style_load_sheet(struct nk_context *ctx, const char *text, nk_size len,
+    const struct nk_style_bases *bases, struct nk_style_report *report)
+{
+    struct nk_style style;
+    struct nk_str before;
+    const char *at = text;
+    int skipped;
+    nk_bool ok;
+    NK_ASSERT(ctx);
+    if (report) nk_zero_struct(*report);
+    if (!ctx || !text) return nk_false;
+    if (len >= 3 && (nk_byte)text[0] == 0xEF && (nk_byte)text[1] == 0xBB &&
+        (nk_byte)text[2] == 0xBF) { /* some editors put a mark there */
+        text += 3;
+        len -= 3;
+        at = text;
+    }
+    before = ctx->own.text; /* comes back when something is wrong */
+    if (ctx->own.has_memory) nk_str_init(&ctx->own.text, &before.buffer.pool, NK_STYLE_OWN_MEMORY);
+    if (nk_style_is_old(&at, text + len, &skipped)) {
+        nk_style_fill(&style, 0);
+        ok = nk_style_read_old(&style, text, text + len, report);
+        if (ok) nk_style_load_old_own(ctx, at, text + len);
+    } else {
+        struct nk_sheet sheet;
+        ok = nk_sheet_load_all(&sheet, ctx, &style, text, len, bases, report);
+    }
+    if (ctx->own.has_memory) {
+        nk_str_free(ok ? &before : &ctx->own.text);
+        if (!ok) ctx->own.text = before;
+    }
+    if (ok) nk_style_take_look(&ctx->style, &style);
+    return ok;
+}
+NK_API int
+nk_style_sheet_colors(const char *text, nk_size len, const struct nk_style_bases *bases,
+    struct nk_style_named_color *colors, int max)
+{
+    struct nk_sheet sheet;
+    struct nk_style style;
+    int i, k, count = 0;
+    if (!text || !nk_sheet_load(&sheet, &style, text, len, bases, 0)) return 0;
+    for (i = 0; i < sheet.color_count; ++i) {
+        const struct nk_sheet_color *known = &sheet.colors[i];
+        if (known->name.len >= NK_STYLE_NAME_SIZE) continue;
+        if (count++ >= max) continue;
+        for (k = 0; k < known->name.len; ++k) colors[count - 1].name[k] = known->name.text[k];
+        colors[count - 1].name[k] = 0;
+        colors[count - 1].layer = known->layer;
+        nk_sheet_find_color(&sheet, 0, known->name, 0, &colors[count - 1].color);
+    }
+    for (i = 0; i < NK_COLOR_COUNT; ++i) {
+        const char *name = nk_style_color_name((enum nk_style_colors)i);
+        if (nk_sheet_named_color(&sheet, nk_sheet_text_word(name))) continue;
+        if (count++ >= max) continue;
+        for (k = 0; name[k]; ++k) colors[count - 1].name[k] = name[k];
+        colors[count - 1].name[k] = 0;
+        colors[count - 1].layer = -1;
+        colors[count - 1].color = sheet.table[i];
+    }
+    return count;
+}
+
+
+/* ===============================================================
+ *
+ *                          CHANGING A STYLE SHEET
+ *
+ * The text itself is changed, one line at a time: comments, the order and lines
+ * that nobody knows stay as they are.
+ * ===============================================================*/
+#define NK_SHEET_INDENT 4
+
+/* Where the line of a name is, or where it has to go. */
+struct nk_sheet_place {
+    struct nk_style_word parts[NK_SHEET_DEPTH]; /* "slider", "handle", "size" */
+    int count;
+    nk_bool found;
+    struct nk_sheet_line line;      /* of the name itself */
+    int inside;                     /* so many parts have a block already */
+    int block, block_end;           /* the lines of the last one, from ... to */
+    int end;                        /* its } */
+    int column;                     /* where its values stand, 0: nowhere yet */
+    nk_bool is_short;               /* a block without {}: scrollbar like other */
+    struct nk_sheet_line open;      /* the line of the last block */
+};
+
+/* "program space.axis_x" has the parts "program space" and "axis_x". */
+NK_INTERN nk_bool
+nk_sheet_split(const char *name, struct nk_sheet_place *place)
+{
+    const char *at = name;
+    place->count = 0;
+    for (;;) {
+        struct nk_style_word *part;
+        if (place->count == NK_SHEET_DEPTH) return nk_false;
+        part = &place->parts[place->count++];
+        part->text = at;
+        while (*at && *at != '.') ++at;
+        part->len = (int)(at - part->text);
+        if (!part->len) return nk_false;
+        if (!*at++) return nk_true;
+    }
+}
+NK_INTERN nk_bool
+nk_sheet_opens(const struct nk_sheet_line *line, struct nk_style_word part)
+{
+    const char *at = part.text, *end = at + part.len;
+    struct nk_style_word word = nk_style_next_word(&at, end), rest;
+    if (!nk_sheet_same_word(line->name, word)) return nk_false;
+    rest = nk_style_next_word(&at, end);
+    return nk_sheet_is_own(word) ? nk_sheet_same_word(line->value, rest) : !rest.len;
+}
+NK_INTERN nk_bool
+nk_sheet_is_like(struct nk_style_word part)
+{
+    return nk_style_word_is(part, "like");
+}
+/* Goes through the text. A block that is there twice counts as one. */
+NK_INTERN void
+nk_sheet_search(const char *text, nk_size len, struct nk_sheet_place *place)
+{
+    struct nk_sheet_reader reader;
+    struct nk_sheet_line line, opened[NK_SHEET_DEPTH];
+    int columns[NK_SHEET_DEPTH];
+    int depth = 0, inside = 0;
+    const int blocks = place->count - 1;
+    place->found = place->is_short = nk_false;
+    place->inside = place->block = place->block_end = place->column = 0;
+    place->end = (int)len;
+    nk_sheet_read(&reader, text, len);
+    while (nk_sheet_next_line(&reader, &line)) {
+        if (line.type == NK_SHEET_CLOSE) {
+            if (depth && inside == depth && inside >= place->inside && !place->found) {
+                place->inside = inside;
+                place->open = opened[inside];
+                place->block = (int)(opened[inside].begin - text);
+                place->block_end = (int)(line.end - text);
+                place->end = (int)(line.begin - text);
+                place->column = columns[inside];
+                place->is_short = nk_false;
+            }
+            if (inside == depth && inside) --inside;
+            if (depth) --depth;
+        } else if (line.type == NK_SHEET_OPEN || line.type == NK_SHEET_LIKE) {
+            const nk_bool mine = inside == depth && inside < blocks &&
+                nk_sheet_opens(&line, place->parts[inside]);
+            if (mine && inside + 1 == blocks && line.like.len &&
+                nk_sheet_is_like(place->parts[blocks])) {
+                place->found = nk_true;
+                place->line = line;
+            }
+            if (line.type == NK_SHEET_LIKE) {
+                if (!mine || place->inside > inside) continue;
+                place->inside = inside + 1;
+                place->is_short = nk_true;
+                place->open = line;
+                place->block = (int)(line.begin - text);
+                place->end = place->block_end = (int)(line.end - text);
+                continue;
+            }
+            ++depth;
+            if (mine && depth < NK_SHEET_DEPTH) {
+                opened[++inside] = line;
+                columns[inside] = 0;
+            }
+        } else if (line.type == NK_SHEET_VALUE && inside == depth) {
+            if (inside && line.value.len) columns[inside] = (int)(line.value.text - line.begin);
+            if (inside != blocks || place->found ||
+                !nk_sheet_same_word(line.name, place->parts[blocks])) continue;
+            place->found = nk_true;
+            place->line = line;
+            place->inside = inside;
+            if (!inside) continue;
+            place->open = opened[inside];
+        }
+    }
+}
+NK_API nk_bool
+nk_style_sheet_get(const char *text, nk_size len, const char *name,
+    const char **value, int *value_len)
+{
+    struct nk_sheet_place place;
+    struct nk_style_word word;
+    if (!text || !name || !nk_sheet_split(name, &place)) return nk_false;
+    nk_sheet_search(text, len, &place);
+    if (!place.found) return nk_false;
+    word = nk_sheet_is_like(place.parts[place.count - 1]) ? place.line.like : place.line.value;
+    if (value) *value = word.text;
+    if (value_len) *value_len = word.len;
+    return nk_true;
+}
+
+NK_API nk_bool
+nk_style_sheet_name(const char *text, nk_size len, const char *block, int index,
+    char name[NK_STYLE_NAME_SIZE])
+{
+    struct nk_sheet_place place;
+    struct nk_sheet_reader reader;
+    struct nk_sheet_line line;
+    int depth = 0;
+    if (!text || !block || !name) return nk_false;
+    if (*block) {
+        if (!nk_sheet_split(block, &place) || place.count == NK_SHEET_DEPTH) return nk_false;
+        place.parts[place.count++] = nk_sheet_text_word("");
+        nk_sheet_search(text, len, &place);
+        if (place.inside + 1 != place.count || place.is_short) return nk_false;
+        nk_sheet_read(&reader, place.open.end, (nk_size)(text + place.end - place.open.end));
+    } else nk_sheet_read(&reader, text, len);
+    while (nk_sheet_next_line(&reader, &line)) {
+        const nk_bool opens = line.type == NK_SHEET_OPEN || line.type == NK_SHEET_LIKE;
+        struct nk_text_writer out;
+        if (!depth && (*block ? line.type == NK_SHEET_VALUE : opens) && !index--) {
+            nk_write_begin(&out, name, NK_STYLE_NAME_SIZE);
+            nk_sheet_write_word(&out, line.name);
+            if (opens && nk_sheet_is_own(line.name)) {
+                nk_write_char(&out, ' ');
+                nk_sheet_write_word(&out, line.value);
+            }
+            return nk_write_end(&out) < NK_STYLE_NAME_SIZE;
+        }
+        if (line.type == NK_SHEET_OPEN) ++depth;
+        else if (line.type == NK_SHEET_CLOSE) --depth;
+    }
+    return nk_false;
+}
+
+/* ---------------------------------------------------------------- writing */
+
+/* Puts "new_text" in the place of "len" characters. */
+NK_INTERN nk_bool
+nk_sheet_replace(struct nk_str *text, int pos, int len, const char *new_text)
+{
+    const int more = nk_strlen(new_text);
+    if (more && !nk_str_insert_at_char(text, pos, new_text, more)) return nk_false;
+    nk_str_delete_chars(text, pos + more, len);
+    return nk_true;
+}
+/* A text of any length that grows at one place of the sheet. */
+struct nk_sheet_insert {struct nk_str *text; int pos; nk_bool failed;};
+
+NK_INTERN void
+nk_sheet_put(struct nk_sheet_insert *out, const char *text, int len)
+{
+    if (out->failed || !len) return;
+    if (nk_str_insert_at_char(out->text, out->pos, text, len)) out->pos += len;
+    else out->failed = nk_true;
+}
+NK_INTERN void
+nk_sheet_put_blanks(struct nk_sheet_insert *out, int count)
+{
+    while (count-- > 0) nk_sheet_put(out, " ", 1);
+}
+/* The line, with blocks around it that are not there yet. */
+NK_INTERN void
+nk_sheet_put_line(struct nk_sheet_insert *out, const struct nk_sheet_place *place,
+    const char *value)
+{
+    const int blocks = place->count - 1;
+    const struct nk_style_word name = place->parts[blocks];
+    const nk_bool like = nk_sheet_is_like(name);
+    int i, column;
+    for (i = place->inside; i < blocks; ++i) {
+        nk_sheet_put_blanks(out, i * NK_SHEET_INDENT);
+        nk_sheet_put(out, place->parts[i].text, place->parts[i].len);
+        if (like && i + 1 == blocks) {
+            nk_sheet_put(out, " like ", 6);
+            nk_sheet_put(out, value, nk_strlen(value));
+            nk_sheet_put(out, "\n", 1);
+        } else nk_sheet_put(out, " {\n", 3);
+    }
+    if (!like) {
+        nk_sheet_put_blanks(out, blocks * NK_SHEET_INDENT);
+        nk_sheet_put(out, name.text, name.len);
+        column = blocks * NK_SHEET_INDENT + name.len;
+        nk_sheet_put_blanks(out, place->inside == blocks && place->column > column ?
+            place->column - column : 2);
+        nk_sheet_put(out, value, nk_strlen(value));
+        nk_sheet_put(out, "\n", 1);
+    }
+    for (i = blocks - (like ? 2 : 1); i >= place->inside; --i) {
+        nk_sheet_put_blanks(out, i * NK_SHEET_INDENT);
+        nk_sheet_put(out, "}\n", 2);
+    }
+}
+/* "base" stands behind "style", and the colors behind both. */
+NK_INTERN int
+nk_sheet_find_top(const char *text, nk_size len)
+{
+    struct nk_sheet_reader reader;
+    struct nk_sheet_line line;
+    int depth = 0, end = 0;
+    nk_sheet_read(&reader, text, len);
+    while (nk_sheet_next_line(&reader, &line)) {
+        if (line.type == NK_SHEET_OPEN) ++depth;
+        else if (line.type == NK_SHEET_CLOSE) --depth;
+        else if (!depth && line.type == NK_SHEET_VALUE) end = (int)(line.end - text);
+    }
+    return end;
+}
+NK_INTERN nk_bool
+nk_sheet_add_line(struct nk_str *text, struct nk_sheet_place *place, const char *value)
+{
+    struct nk_sheet_insert out;
+    const char *sheet = nk_str_get_const(text);
+    const int len = nk_str_len_char(text);
+    const int blocks = place->count - 1;
+    const nk_bool like = nk_sheet_is_like(place->parts[blocks]);
+    out.text = text;
+    out.failed = nk_false;
+    out.pos = place->end;
+    if (like && blocks && place->inside == blocks) {
+        /* the block is there, its first line gets longer */
+        const struct nk_style_word word = place->open.name;
+        out.pos = (int)(word.text + word.len - sheet);
+        nk_sheet_put(&out, " like ", 6);
+        nk_sheet_put(&out, value, nk_strlen(value));
+        return !out.failed;
+    }
+    if (place->inside && place->is_short) { /* a block without {} gets them */
+        const struct nk_style_word word = place->open.like;
+        const int indent = (place->inside - 1) * NK_SHEET_INDENT;
+        const int name_end = (int)(word.text + word.len - sheet);
+        const nk_bool cut_off = sheet[place->end - 1] != '\n';
+        out.pos = name_end; /* the text may move with the first letter */
+        nk_sheet_put(&out, " {", 2);
+        out.pos += place->end - name_end;
+        if (cut_off) nk_sheet_put(&out, "\n", 1);
+        nk_sheet_put_line(&out, place, value);
+        nk_sheet_put_blanks(&out, indent);
+        nk_sheet_put(&out, "}\n", 2);
+        return !out.failed;
+    }
+    if (!place->inside) {
+        const nk_bool early = !blocks || nk_style_word_is(place->parts[0], "colors");
+        out.pos = early && sheet ? nk_sheet_find_top(sheet, (nk_size)len) : len;
+        if (out.pos) {
+            const nk_bool cut_off = sheet[out.pos - 1] != '\n';
+            if (cut_off) nk_sheet_put(&out, "\n", 1);
+            if (blocks) nk_sheet_put(&out, "\n", 1);
+        }
+    }
+    nk_sheet_put_line(&out, place, value);
+    return !out.failed;
+}
+/* Whether nothing but blanks is left between the lines of a block. */
+NK_INTERN nk_bool
+nk_sheet_is_bare(const char *text, const struct nk_sheet_place *place)
+{
+    const char *at = place->open.end;
+    if (place->open.has_comment || place->open.like.len) return nk_false;
+    for (; at < text + place->end; ++at) if (!nk_is_blank(*at)) return nk_false;
+    return nk_true;
+}
+NK_INTERN void
+nk_sheet_remove_line(struct nk_str *text, struct nk_sheet_place *place)
+{
+    const char *sheet = nk_str_get_const(text);
+    const int begin = (int)(place->line.begin - sheet);
+    int blocks;
+    if (nk_sheet_is_like(place->parts[place->count - 1])) {
+        const char *from = place->line.name.text + place->line.name.len;
+        const char *to = place->line.like.text + place->line.like.len;
+        if (place->line.type == NK_SHEET_OPEN)
+            nk_str_delete_chars(text, (int)(from - sheet), (int)(to - from));
+        else nk_str_delete_chars(text, begin, (int)(place->line.end - place->line.begin));
+    } else nk_str_delete_chars(text, begin, (int)(place->line.end - place->line.begin));
+
+    for (blocks = place->count - 1; blocks > 0; --blocks) { /* empty ones go as well */
+        int from;
+        place->parts[blocks] = nk_sheet_text_word(""); /* finds the block alone */
+        place->count = blocks + 1;
+        sheet = nk_str_get_const(text);
+        if (!sheet) return;
+        nk_sheet_search(sheet, (nk_size)nk_str_len_char(text), place);
+        if (place->inside != blocks || place->is_short || !nk_sheet_is_bare(sheet, place))
+            return;
+        from = place->block;
+        if (from > 1 && sheet[from - 1] == '\n' && sheet[from - 2] == '\n') --from;
+        nk_str_delete_chars(text, from, place->block_end - from);
+    }
+}
+NK_API nk_bool
+nk_style_sheet_set(struct nk_str *text, const char *name, const char *value)
+{
+    struct nk_sheet_place place;
+    const char *sheet;
+    struct nk_style_word old;
+    NK_ASSERT(text);
+    if (!text || !name || !nk_sheet_split(name, &place)) return nk_false;
+    if (value) { /* a second line would become a statement of its own */
+        const char *at;
+        for (at = value; *at; ++at) if (*at == '\n' || *at == '{' || *at == '}') return nk_false;
+        if (!*value) return nk_false;
+    }
+    sheet = nk_str_get_const(text);
+    nk_sheet_search(sheet ? sheet : "", (nk_size)nk_str_len_char(text), &place);
+    if (!place.found) return !value || nk_sheet_add_line(text, &place, value);
+    if (!value) {
+        nk_sheet_remove_line(text, &place);
+        return nk_true;
+    }
+    old = nk_sheet_is_like(place.parts[place.count - 1]) ? place.line.like : place.line.value;
+    return nk_sheet_replace(text, (int)(old.text - sheet), old.len, value);
+}
+
+
+/* ===============================================================
+ *
+ *                          VALUES AND LINES
+ *
+ * A value as text, and one line of a sheet.
+ * ===============================================================*/
+/* ------------------------------------------------------------------ values */
+
+NK_LIB nk_bool
+nk_sheet_same_color(struct nk_color a, struct nk_color b)
+{
+    return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+}
+/* The name of a color, or #rrggbb. */
+NK_LIB void
+nk_sheet_color_text(struct nk_sheet_writer *w, struct nk_color color,
+    struct nk_sheet_text *text)
+{
+    struct nk_text_writer out;
+    struct nk_color other;
+    int i, k;
+    nk_write_begin(&out, text->text, sizeof(text->text));
+    if (!color.r && !color.g && !color.b && !color.a) {
+        nk_write_text(&out, "transparent");
+        nk_write_end(&out);
+        return;
+    }
+    for (i = 0; i < w->named_count; ++i) {
+        if (!nk_sheet_same_color(w->named[i].color, color)) continue;
+        nk_write_text(&out, w->named[i].name);
+        nk_write_end(&out);
+        return;
+    }
+    for (i = 0; i < w->base.color_count; ++i) {
+        const struct nk_sheet_color *known = &w->base.colors[i];
+        for (k = 0; k < w->named_count; ++k)
+            if (nk_style_word_is(known->name, w->named[k].name)) break;
+        if (k < w->named_count || known->name.len >= NK_SHEET_TEXT) continue;
+        if (!nk_sheet_find_color(&w->base, 0, known->name, 0, &other) ||
+            !nk_sheet_same_color(other, color)) continue;
+        for (k = 0; k < known->name.len; ++k) nk_write_char(&out, known->name.text[k]);
+        nk_write_end(&out);
+        return;
+    }
+    nk_style_write_color(&out, color);
+    nk_write_end(&out);
+    for (i = 0; text->text[i]; ++i) text->text[i] = text->text[i + 1]; /* the blank */
+}
+/* What stands behind the name of a member, "" for an image. */
+NK_INTERN void
+nk_sheet_value_text(struct nk_sheet_writer *w, const struct nk_style_value *value,
+    struct nk_sheet_text *text)
+{
+    const struct nk_color *color = nk_style_value_color(value);
+    const char *choice = nk_style_choice_name(value->type, nk_style_get_choice(value));
+    struct nk_text_writer out;
+    int i;
+    text->text[0] = 0;
+    if (color) {
+        nk_sheet_color_text(w, *color, text);
+        return;
+    }
+    nk_write_begin(&out, text->text, sizeof(text->text));
+    if (choice) {
+        nk_write_text(&out, choice);
+        nk_write_end(&out);
+        return;
+    }
+    if (value->type == NK_STYLE_VALUE_NUMBER || value->type == NK_STYLE_VALUE_FACTOR)
+        nk_style_write_number(&out, *(const float*)value->data);
+    else if (value->type == NK_STYLE_VALUE_PAIR) {
+        const struct nk_vec2 *pair = (const struct nk_vec2*)value->data;
+        nk_style_write_number(&out, pair->x);
+        if (pair->x != pair->y) nk_style_write_number(&out, pair->y);
+    }
+    nk_write_end(&out);
+    for (i = 0; text->text[i]; ++i) text->text[i] = text->text[i + 1];
+}
+/* An image cannot be stored. */
+NK_LIB nk_bool
+nk_sheet_is_image(const struct nk_style_value *value)
+{
+    return value->type == NK_STYLE_VALUE_ITEM && !nk_style_value_color(value);
+}
+/* Whether both would be written the same: numbers are rounded there. */
+NK_LIB nk_bool
+nk_sheet_same_value(struct nk_sheet_writer *w, const struct nk_style_value *a,
+    const struct nk_style_value *b)
+{
+    const struct nk_color *color = nk_style_value_color(a), *other = nk_style_value_color(b);
+    struct nk_sheet_text text, other_text;
+    if (color && other) return nk_sheet_same_color(*color, *other);
+    if (color || other || a->type != b->type) return nk_false;
+    if (a->type == NK_STYLE_VALUE_NUMBER || a->type == NK_STYLE_VALUE_FACTOR) {
+        if (*(const float*)a->data == *(const float*)b->data) return nk_true;
+    } else if (a->type == NK_STYLE_VALUE_PAIR) {
+        const struct nk_vec2 *x = (const struct nk_vec2*)a->data, *y = (const struct nk_vec2*)b->data;
+        if (x->x == y->x && x->y == y->y) return nk_true;
+    } else return nk_style_get_choice(a) == nk_style_get_choice(b);
+    nk_sheet_value_text(w, a, &text);
+    nk_sheet_value_text(w, b, &other_text);
+    return nk_style_word_is(nk_sheet_text_word(text.text), other_text.text);
+}
+NK_INTERN void
+nk_sheet_copy_value(const struct nk_style_value *to, const struct nk_style_value *from)
+{
+    const struct nk_color *color = nk_style_value_color(from);
+    if (color) {
+        if (to->type == NK_STYLE_VALUE_COLOR) *(struct nk_color*)to->data = *color;
+        else if (to->type == NK_STYLE_VALUE_ITEM)
+            *(struct nk_style_item*)to->data = nk_style_item_color(*color);
+    } else if (from->type == NK_STYLE_VALUE_NUMBER || from->type == NK_STYLE_VALUE_FACTOR)
+        *(float*)to->data = *(const float*)from->data;
+    else if (from->type == NK_STYLE_VALUE_PAIR)
+        *(struct nk_vec2*)to->data = *(const struct nk_vec2*)from->data;
+    else nk_style_set_choice(to, nk_style_get_choice(from));
+}
+
+/* A line changes a member, and with it all that is like it in the base. */
+NK_LIB void
+nk_sheet_change(struct nk_sheet_writer *w, int member, const struct nk_style_value *to,
+    const struct nk_style_value *from)
+{
+    int i;
+    w->written[member] = 1;
+    nk_sheet_copy_value(to, from);
+    for (i = 0; i < w->liked_count; ++i) {
+        const int first = w->liked[i];
+        struct nk_style_value value;
+        int at = first, depth = 0;
+        /* the way through the base stops at a member with a line of its own */
+        while (at != member && !w->written[at] && w->base.members[at].rank &&
+            w->base.members[at].like >= 0 && depth++ < NK_SHEET_DEPTH)
+            at = w->base.members[at].like;
+        if (at != member || first == member) continue;
+        nk_style_get_value(&w->now, first, &value);
+        nk_sheet_copy_value(&value, from);
+    }
+}
+/* Whether a member still needs a line. */
+NK_INTERN nk_bool
+nk_sheet_is_missing(struct nk_sheet_writer *w, int member, const struct nk_style_value *now,
+    const struct nk_style_value *wanted)
+{
+    if (w->forced[member] && !w->written[member]) return nk_true;
+    return !nk_sheet_same_value(w, now, wanted);
+}
+
+/* ------------------------------------------------------------------- lines */
+
+NK_LIB void
+nk_sheet_write_blanks(struct nk_text_writer *out, int count)
+{
+    while (count-- > 0) nk_write_char(out, ' ');
+}
+/* "column" is where the value begins, seen from the name. */
+NK_INTERN void
+nk_sheet_write_line(struct nk_sheet_writer *w, int depth, const char *name, int column,
+    const char *value, const char *more)
+{
+    if (!w->out) return;
+    nk_sheet_write_blanks(w->out, depth * 4);
+    nk_write_text(w->out, name);
+    nk_sheet_write_blanks(w->out, NK_MAX(column - nk_strlen(name), 2));
+    nk_write_text(w->out, value);
+    if (value[0] && more[0]) nk_write_char(w->out, ' ');
+    nk_write_text(w->out, more);
+    nk_write_char(w->out, '\n');
+}
+/* A group of parts is only written where all of them want the same. */
+NK_INTERN nk_bool
+nk_sheet_parts_agree(struct nk_sheet_writer *w, const struct nk_sheet_block *block,
+    const struct nk_style_name *name)
+{
+    const int words = nk_sheet_count_members(block, name) / block->count;
+    struct nk_style_value first, value;
+    int i;
+    for (i = words; i < words * block->count; ++i) {
+        nk_sheet_member(block, name, i % words, w->wanted, &first);
+        nk_sheet_member(block, name, i, w->wanted, &value);
+        if (!nk_sheet_same_value(w, &first, &value)) return nk_false;
+    }
+    return nk_true;
+}
+/* The width and the color, whichever is still missing. */
+NK_INTERN int
+nk_sheet_write_border(struct nk_sheet_writer *w, const struct nk_sheet_block *block,
+    const struct nk_style_name *name, int depth, int column)
+{
+    struct nk_sheet_text parts[2];
+    nk_bool missing[2];
+    struct nk_style_value value, current;
+    int i, is_color, member;
+    parts[0].text[0] = parts[1].text[0] = 0;
+    missing[0] = missing[1] = nk_false;
+    for (i = 0; nk_sheet_member(block, name, i, w->wanted, &value) >= 0; ++i) {
+        is_color = value.type != NK_STYLE_VALUE_NUMBER;
+        member = nk_sheet_member(block, name, i, &w->now, &current);
+        if (!nk_sheet_is_missing(w, member, &current, &value)) continue;
+        if (w->out) nk_sheet_value_text(w, &value, &parts[is_color]);
+        missing[is_color] = nk_true;
+        nk_sheet_change(w, member, &current, &value);
+    }
+    if (!missing[0] && !missing[1]) return 0;
+    nk_sheet_write_line(w, depth, name->name, column, missing[0] ? parts[0].text : "",
+        missing[1] ? parts[1].text : "");
+    return 1;
+}
+/* A name for several members is worth it if it saves lines of its own. */
+NK_LIB int
+nk_sheet_write_value(struct nk_sheet_writer *w, const struct nk_sheet_block *block,
+    const struct nk_style_name *name, int depth, int column)
+{
+    enum {MOST = 8};
+    struct nk_style_value wanted[MOST], current;
+    struct nk_sheet_text text;
+    const int words = nk_sheet_count_members(block, name) / block->count;
+    int i, k, member, best = 0, best_count = 0, missing = 0;
+    nk_bool differs = nk_false;
+    NK_ASSERT(words <= MOST);
+    if (!nk_sheet_parts_agree(w, block, name)) return 0;
+    if (nk_style_word_is(nk_sheet_text_word(name->name), "border"))
+        return nk_sheet_write_border(w, block, name, depth, column);
+    for (i = 0; i < words; ++i) {
+        nk_sheet_member(block, name, i, w->wanted, &wanted[i]);
+        if (nk_sheet_is_image(&wanted[i])) return 0;
+        differs = nk_false;
+        for (k = i; k < words * block->count; k += words) {
+            member = nk_sheet_member(block, name, k, &w->now, &current);
+            if (nk_sheet_is_missing(w, member, &current, &wanted[i])) differs = nk_true;
+        }
+        missing += differs;
+    }
+    if (!missing) return 0;
+    for (i = 0; i < words; ++i) {
+        int count = 0;
+        for (k = 0; k < words; ++k) count += nk_sheet_same_value(w, &wanted[i], &wanted[k]);
+        if (count > best_count) {
+            best = i;
+            best_count = count;
+        }
+    }
+    if (words > 1 && 1 + words - best_count >= missing) return 0;
+    for (i = 0; (member = nk_sheet_member(block, name, i, &w->now, &current)) >= 0; ++i)
+        nk_sheet_change(w, member, &current, &wanted[best]);
+    if (w->out) nk_sheet_value_text(w, &wanted[best], &text);
+    nk_sheet_write_line(w, depth, name->name, column, w->out ? text.text : "", "");
+    return 1;
+}
+
+
+/* ===============================================================
+ *
+ *                          PARTS OF THE STYLE
+ *
+ * Writes a part as a block, or says which other part it is "like".
+ * ===============================================================*/
+/* What "like" would do. */
+NK_INTERN void
+nk_sheet_become_like(struct nk_sheet_writer *w, const struct nk_sheet_block *block,
+    const struct nk_sheet_block *other)
+{
+    const struct nk_style_name *name;
+    struct nk_style_value to, from;
+    int i, member;
+    for (name = block->names; name->name; ++name) {
+        const int words = nk_sheet_count_members(other, name) / other->count;
+        if (name->part) {
+            struct nk_sheet_block inside, other_inside;
+            nk_sheet_enter(block, name, &inside);
+            nk_sheet_enter(other, name, &other_inside);
+            if (inside.count == block->count)
+                nk_sheet_become_like(w, &inside, &other_inside);
+            continue;
+        }
+        for (i = 0; (member = nk_sheet_member(block, name, i, &w->now, &to)) >= 0; ++i) {
+            nk_sheet_member(other, name, i % words, w->wanted, &from);
+            nk_sheet_change(w, member, &to, &from);
+        }
+    }
+}
+/* How many members of the block are other than those of the part it could be like. */
+NK_INTERN int
+nk_sheet_count_unlike(struct nk_sheet_writer *w, const struct nk_sheet_block *block,
+    const struct nk_sheet_block *other)
+{
+    const struct nk_style_name *name;
+    struct nk_style_value value, from;
+    int i, count = 0;
+    for (name = block->names; name->name; ++name) {
+        if (name->part) {
+            struct nk_sheet_block inside, other_inside;
+            nk_sheet_enter(block, name, &inside);
+            nk_sheet_enter(other, name, &other_inside);
+            if (inside.count == block->count)
+                count += nk_sheet_count_unlike(w, &inside, &other_inside);
+            continue;
+        }
+        if (nk_sheet_count_members(other, name) != 1) continue; /* a group */
+        nk_sheet_member(other, name, 0, w->wanted, &from);
+        for (i = 0; nk_sheet_member(block, name, i, w->wanted, &value) >= 0; ++i)
+            count += !nk_sheet_same_value(w, &from, &value);
+    }
+    return count;
+}
+/* The base may have a part that is like the one written now: the other way round
+ * they would go in a ring. */
+NK_INTERN nk_bool
+nk_sheet_is_free(struct nk_sheet_writer *w, const struct nk_sheet_block *block)
+{
+    const struct nk_style_name *name;
+    struct nk_style_value value;
+    int i, member;
+    for (name = block->names; name->name; ++name) {
+        if (name->part) {
+            struct nk_sheet_block inside;
+            nk_sheet_enter(block, name, &inside);
+            if (!nk_sheet_is_free(w, &inside)) return nk_false;
+            continue;
+        }
+        for (i = 0; (member = nk_sheet_member(block, name, i, 0, &value)) >= 0; ++i)
+            if (w->base.members[member].rank && w->base.members[member].like >= 0)
+                return nk_false;
+    }
+    return nk_true;
+}
+NK_INTERN void
+nk_sheet_make_block(const struct nk_sheet_seen *seen, struct nk_sheet_block *block)
+{
+    block->names = seen->names;
+    block->count = block->tops = 1;
+    NK_MEMCPY(block->at[0], seen->at, sizeof(seen->at));
+}
+NK_LIB void
+nk_sheet_begin_try(struct nk_sheet_writer *w, struct nk_sheet_state *before)
+{
+    before->now = w->now;
+    NK_MEMCPY(before->written, w->written, sizeof(w->written));
+    before->out = w->out;
+    before->seen_count = w->seen_count;
+    w->out = 0;
+}
+NK_LIB void
+nk_sheet_end_try(struct nk_sheet_writer *w, const struct nk_sheet_state *before)
+{
+    w->now = before->now;
+    NK_MEMCPY(w->written, before->written, sizeof(w->written));
+    w->out = before->out;
+    w->seen_count = before->seen_count;
+}
+/* Counts the lines without writing or changing anything. */
+NK_INTERN int
+nk_sheet_count_lines(struct nk_sheet_writer *w, const struct nk_sheet_block *block,
+    const struct nk_sheet_block *like, const char *path)
+{
+    struct nk_sheet_state before;
+    int count;
+    nk_sheet_begin_try(w, &before);
+    if (like) nk_sheet_become_like(w, block, like);
+    count = nk_sheet_write_parts(w, block, path, 0);
+    nk_sheet_end_try(w, &before);
+    return count;
+}
+NK_INTERN int
+nk_sheet_write_part(struct nk_sheet_writer *w, const struct nk_sheet_block *owner,
+    const struct nk_style_name *part, const char *owner_path, int depth)
+{
+    struct nk_sheet_block block, other;
+    char path[NK_STYLE_NAME_SIZE];
+    int i, n = 0, like = -1, count, direct, fewest = 0;
+    nk_sheet_enter(owner, part, &block);
+    for (i = 0; owner_path[i]; ++i) path[n++] = owner_path[i];
+    if (n) path[n++] = '.';
+    for (i = 0; part->name[i]; ++i) path[n++] = part->name[i];
+    path[n] = 0;
+
+    count = direct = nk_sheet_count_lines(w, &block, 0, path);
+    for (i = 0; i < w->seen_count && direct > NK_SHEET_LIKE_GAIN; ++i) {
+        int unlike;
+        if (w->seen[i].names != block.names) continue;
+        nk_sheet_make_block(&w->seen[i], &other);
+        unlike = nk_sheet_count_unlike(w, &block, &other);
+        if (like >= 0 && unlike >= fewest) continue;
+        fewest = unlike;
+        like = i;
+    }
+    if (like >= 0) {
+        nk_sheet_make_block(&w->seen[like], &other);
+        count = nk_sheet_count_lines(w, &block, &other, path);
+        if (count + NK_SHEET_LIKE_GAIN > direct) {
+            count = direct;
+            like = -1;
+        }
+    }
+    if (direct) {
+        if (w->out) {
+            if (!depth) nk_write_char(w->out, '\n');
+            nk_sheet_write_blanks(w->out, depth * 4);
+            nk_write_text(w->out, part->name);
+            if (like >= 0) {
+                nk_write_text(w->out, " like ");
+                nk_write_text(w->out, w->seen[like].path);
+            }
+            nk_write_text(w->out, count ? " {\n" : "\n");
+        }
+        if (like >= 0) {
+            nk_sheet_make_block(&w->seen[like], &other);
+            nk_sheet_become_like(w, &block, &other);
+        }
+        nk_sheet_write_parts(w, &block, path, depth + 1);
+        if (w->out && count) {
+            nk_sheet_write_blanks(w->out, depth * 4);
+            nk_write_text(w->out, "}\n");
+        }
+        count += count ? 2 : 1;
+    }
+    if (block.count == 1 && w->seen_count < NK_SHEET_SEEN && nk_sheet_is_free(w, &block)) {
+        struct nk_sheet_seen *seen = &w->seen[w->seen_count++];
+        seen->names = block.names;
+        NK_MEMCPY(seen->at, block.at[0], sizeof(seen->at));
+        NK_MEMCPY(seen->path, path, sizeof(path));
+    }
+    return count;
+}
+/* Everything in a block. Returns the number of lines. */
+NK_LIB int
+nk_sheet_write_parts(struct nk_sheet_writer *w, const struct nk_sheet_block *block,
+    const char *path, int depth)
+{
+    const struct nk_style_name *name;
+    int count = 0, column = 0;
+    if (w->out && depth) { /* the values stand below each other */
+        struct nk_sheet_state before;
+        nk_sheet_begin_try(w, &before);
+        for (name = block->names; name->name; ++name)
+            if (!name->part && nk_sheet_write_value(w, block, name, 0, 0))
+                column = NK_MAX(column, nk_strlen(name->name) + 2);
+        nk_sheet_end_try(w, &before);
+    }
+    for (name = block->names; name->name; ++name)
+        if (!name->part) count += nk_sheet_write_value(w, block, name, depth, column);
+    for (name = block->names; name->name; ++name)
+        if (name->part) count += nk_sheet_write_part(w, block, name, path, depth);
+    return count;
+}
+
+
+/* ===============================================================
+ *
+ *                          NAMES FOR COLORS
+ *
+ * A color that is needed in many places gets a name.
+ * ===============================================================*/
+/* Counts how often the members ask for a color and returns the most frequent one.
+ * "common" is one of the classic colors, or -1 for all that still differs and has
+ * no name. */
+NK_LIB int
+nk_sheet_often(struct nk_sheet_writer *w, struct nk_style *marks, int common,
+    struct nk_color *color)
+{
+    enum {DIFFERENT = 128};
+    struct nk_color found[DIFFERENT];
+    int counts[DIFFERENT];
+    struct nk_style_value value, other;
+    int i, k, count = 0, best = -1;
+    for (i = 0; nk_style_get_value(w->wanted, i, &value); ++i) {
+        const struct nk_color *wanted = nk_style_value_color(&value), *mark;
+        if (!wanted || !wanted->a) continue;
+        nk_style_get_value(common < 0 ? &w->now : marks, i, &other);
+        mark = nk_style_value_color(&other);
+        if (!mark) continue;
+        if (common < 0) {
+            struct nk_sheet_text text;
+            if (nk_sheet_same_color(*mark, *wanted)) continue;
+            nk_sheet_color_text(w, *wanted, &text);
+            if (text.text[0] != '#') continue;
+        } else if (mark->r != common + 1 || mark->g != 171 || mark->a != 255) continue;
+        for (k = 0; k < count; ++k) if (nk_sheet_same_color(found[k], *wanted)) break;
+        if (k == count) {
+            if (count == DIFFERENT) continue;
+            found[count] = *wanted;
+            counts[count++] = 0;
+        }
+        counts[k]++;
+        if (best < 0 || counts[k] > counts[best]) best = k;
+    }
+    if (best < 0) return 0;
+    *color = found[best];
+    return counts[best];
+}
+/* A sheet on the classic look changes the colors that it is made of. */
+NK_LIB void
+nk_sheet_find_common(struct nk_sheet_writer *w)
+{
+    struct nk_color table[NK_COLOR_COUNT];
+    struct nk_style marks;
+    int i;
+    nk_zero_struct(marks);
+    for (i = 0; i < NK_COLOR_COUNT; ++i) table[i] = nk_rgba(i + 1, 171, 205, 255);
+    nk_style_fill(&marks, table);
+    for (i = 0; i < NK_COLOR_COUNT; ++i) {
+        const enum nk_style_colors color = (enum nk_style_colors)i;
+        const char *name = nk_style_color_name(color);
+        struct nk_sheet_named *named = &w->named[w->named_count];
+        int k = 0;
+        table[i] = nk_style_table_color(color);
+        if (!nk_sheet_often(w, &marks, i, &named->color) ||
+            nk_sheet_same_color(named->color, table[i])) continue;
+        table[i] = named->color;
+        do named->name[k] = name[k]; while (name[k++]);
+        w->named_count++;
+    }
+    nk_style_fill(&w->now, table);
+}
+/* The first place of a color gives it a name: "slider.handle.hover" becomes
+ * "handle_hover". */
+NK_LIB void
+nk_sheet_name_color(struct nk_sheet_writer *w, struct nk_color color)
+{
+    struct nk_sheet_named *named = &w->named[w->named_count];
+    struct nk_style_entry entry;
+    struct nk_style_value value;
+    int i, k, len = 0, number = 1;
+    nk_bool found = nk_false;
+    for (i = 0; !found && nk_style_get_entry(i, &entry); ++i) {
+        const struct nk_color *other;
+        if (entry.is_part) continue;
+        for (k = 0; !found && nk_style_entry_value(w->wanted, entry.name, k, &value); ++k) {
+            other = nk_style_value_color(&value);
+            found = other && nk_sheet_same_color(*other, color);
+        }
+    }
+    for (i = nk_strlen(entry.name), k = 0; i && k < 2; --i) k += entry.name[i - 1] == '.';
+    if (k == 2) ++i;
+    for (; entry.name[i] && len < NK_STYLE_NAME_SIZE - 5; ++i)
+        named->name[len++] = entry.name[i] == '.' ? '_' : entry.name[i];
+    named->name[len] = 0;
+    for (;;) {
+        const struct nk_style_word name = nk_sheet_text_word(named->name);
+        nk_bool taken = nk_style_word_is(name, "transparent");
+        for (k = 0; k < w->named_count; ++k)
+            if (nk_style_word_is(name, w->named[k].name)) taken = nk_true;
+        for (k = 0; k < w->base.color_count; ++k)
+            if (nk_sheet_same_word(name, w->base.colors[k].name)) taken = nk_true;
+        for (k = 0; k < NK_COLOR_COUNT; ++k)
+            if (nk_style_word_is(name, nk_style_color_name((enum nk_style_colors)k)))
+                taken = nk_true;
+        if (!taken) break;
+        named->name[len] = '_';
+        nk_itoa(named->name + len + 1, ++number);
+    }
+    named->color = color;
+    w->named_count++;
+}
+NK_LIB void
+nk_sheet_write_colors(struct nk_sheet_writer *w)
+{
+    struct nk_text_writer *out = w->out;
+    int i, column = 0;
+    if (!w->named_count) return;
+    for (i = 0; i < w->named_count; ++i)
+        column = NK_MAX(column, nk_strlen(w->named[i].name) + 2);
+    nk_write_text(out, "\ncolors {\n");
+    for (i = 0; i < w->named_count; ++i) {
+        nk_sheet_write_blanks(out, 4);
+        nk_write_text(out, w->named[i].name);
+        nk_sheet_write_blanks(out, column - 1 - nk_strlen(w->named[i].name));
+        nk_style_write_color(out, w->named[i].color);
+        nk_write_char(out, '\n');
+    }
+    nk_write_text(out, "}\n");
+}
+
+
+/* ===============================================================
+ *
+ *                          VALUES OF PROGRAMS
+ *
+ * Writes the blocks of programs and modules with their comments.
+ * ===============================================================*/
+/* One value of a program, with the name of its color if it has one. */
+NK_INTERN void
+nk_sheet_write_own_value(struct nk_sheet_writer *w, struct nk_style_word name,
+    struct nk_style_word value, int column)
+{
+    struct nk_color color;
+    struct nk_sheet_text text;
+    nk_sheet_write_blanks(w->out, 4);
+    nk_sheet_write_word(w->out, name);
+    nk_sheet_write_blanks(w->out, column - name.len);
+    if (nk_style_read_color(value, &color)) {
+        nk_sheet_color_text(w, color, &text);
+        nk_write_text(w->out, text.text);
+    } else nk_sheet_write_word(w->out, value);
+    nk_write_char(w->out, '\n');
+}
+NK_INTERN void
+nk_sheet_open_own(struct nk_text_writer *out, struct nk_style_word owner, nk_bool is_module)
+{
+    nk_write_text(out, is_module ? "\nmodule " : "\nprogram ");
+    nk_sheet_write_word(out, owner);
+    nk_write_text(out, " {\n");
+}
+/* "space.axis_x" is the owner "space" and the name "axis_x". */
+NK_INTERN nk_bool
+nk_sheet_split_own(struct nk_style_word word, struct nk_style_word *owner,
+    struct nk_style_word *name)
+{
+    int i, dot = -1;
+    for (i = 0; i < word.len; ++i) if (word.text[i] == '.') dot = i;
+    if (dot <= 0 || dot + 1 == word.len) return nk_false;
+    owner->text = word.text;
+    owner->len = dot;
+    name->text = word.text + dot + 1;
+    name->len = word.len - dot - 1;
+    return nk_true;
+}
+
+/* A text of lines "owner.name value" between others: an old style, or what the
+ * context remembers. Known members are not among them. */
+struct nk_sheet_own_line {
+    const char *begin, *comments;   /* the ones above it, or its own begin */
+    struct nk_style_word owner, name, value;
+};
+NK_INTERN nk_bool
+nk_sheet_next_own(const char **at, const char *end, struct nk_sheet_own_line *line)
+{
+    const char *comments = 0;
+    while (*at < end) {
+        struct nk_style_value value;
+        struct nk_style_word word;
+        const char *begin = *at, *from, *line_end = *at;
+        while (line_end < end && *line_end != '\n') ++line_end;
+        from = begin;
+        word = nk_style_next_word(&from, line_end);
+        *at = line_end < end ? line_end + 1 : end;
+        if (!word.len) {
+            comments = 0; /* those above belong to something else */
+            continue;
+        }
+        if (word.text[0] == '#') {
+            if (!comments) comments = begin;
+            continue;
+        }
+        if (nk_sheet_split_own(word, &line->owner, &line->name) &&
+            nk_style_find_member(0, word.text, word.len, &value) < 0) {
+            line->begin = begin;
+            line->comments = comments ? comments : begin;
+            while (from < line_end && nk_is_blank(*from)) ++from;
+            while (line_end > from && nk_is_blank(line_end[-1])) --line_end;
+            line->value.text = from;
+            line->value.len = (int)(line_end - from);
+            if (line->value.len) return nk_true;
+        }
+        comments = 0;
+    }
+    return nk_false;
+}
+NK_LIB void
+nk_sheet_write_comments(struct nk_text_writer *out, const char *at, const char *end, int indent)
+{
+    while (at < end) {
+        while (at < end && nk_is_blank(*at)) ++at;
+        while (at < end && *at == '#') ++at;
+        if (at == end) return;
+        nk_sheet_write_blanks(out, indent);
+        nk_write_text(out, "//");
+        while (at < end && *at != '\n') {
+            if (*at != '\r') nk_write_char(out, *at);
+            ++at;
+        }
+        nk_write_char(out, '\n');
+    }
+}
+NK_LIB void
+nk_sheet_write_own(struct nk_sheet_writer *w, const struct nk_context *ctx,
+    const char *text, nk_size len)
+{
+    const char *at = text, *end = text + len;
+    struct nk_sheet_own_line first, line;
+    while (nk_sheet_next_own(&at, end, &first)) {
+        const char *before = text, *all = text;
+        const struct nk_style_own *own;
+        nk_bool is_module = nk_false, had = nk_false;
+        int column = 0, i;
+        while (nk_sheet_next_own(&before, end, &line) && line.begin < first.begin)
+            if (nk_sheet_same_word(line.owner, first.owner)) had = nk_true;
+        if (had) continue; /* its block is written already */
+        for (i = 0; ctx && (own = nk_style_get_own(ctx, i)) != 0; ++i)
+            if (nk_style_word_is(first.owner, own->name)) is_module = own->is_module;
+        while (nk_sheet_next_own(&all, end, &line))
+            if (nk_sheet_same_word(line.owner, first.owner))
+                column = NK_MAX(column, line.name.len + 2);
+        nk_sheet_open_own(w->out, first.owner, is_module);
+        all = text;
+        while (nk_sheet_next_own(&all, end, &line)) {
+            if (!nk_sheet_same_word(line.owner, first.owner)) continue;
+            if (line.comments < line.begin) {
+                if (line.begin != first.begin) nk_write_char(w->out, '\n');
+                nk_sheet_write_comments(w->out, line.comments, line.begin, 4);
+            }
+            nk_sheet_write_own_value(w, line.name, line.value, column);
+        }
+        nk_write_text(w->out, "}\n");
+    }
+}
+/* What is said about a program in the base, as it stands there. */
+NK_INTERN nk_bool
+nk_sheet_base_own(const struct nk_sheet *base, const struct nk_sheet_own_line *line,
+    struct nk_style_word *value)
+{
+    static const char *const blocks[] = {"program ", "module "};
+    char name[2 * NK_STYLE_NAME_SIZE];
+    struct nk_text_writer out;
+    int i, k;
+    for (i = 0; i < base->layer_count; ++i) for (k = 0; k < 2; ++k) {
+        nk_write_begin(&out, name, sizeof(name));
+        nk_write_text(&out, blocks[k]);
+        nk_sheet_write_word(&out, line->owner);
+        nk_write_char(&out, '.');
+        nk_sheet_write_word(&out, line->name);
+        if (nk_write_end(&out) < sizeof(name) && nk_style_sheet_get(base->layers[i].text,
+            base->layers[i].len, name, &value->text, &value->len)) return nk_true;
+    }
+    return nk_false;
+}
+NK_INTERN nk_bool
+nk_sheet_find_own(const char *text, nk_size len, const struct nk_sheet_own_line *wanted,
+    struct nk_sheet_own_line *line)
+{
+    const char *at = text;
+    while (nk_sheet_next_own(&at, text + len, line))
+        if (nk_sheet_same_word(line->owner, wanted->owner) &&
+            nk_sheet_same_word(line->name, wanted->name)) return nk_true;
+    return nk_false;
+}
+NK_INTERN void
+nk_sheet_add_own(struct nk_context *ctx, const struct nk_sheet_own_line *line)
+{
+    nk_style_add_own(ctx, line->owner, line->name, line->value);
+}
+/* The values of programs that the base does not give already. What the base has and
+ * the present style has not gets its standard value. */
+NK_LIB void
+nk_sheet_write_own_changes(struct nk_sheet_writer *w, struct nk_context *ctx,
+    const char *base, const struct nk_style_bases *bases)
+{
+    const struct nk_str now = ctx->own.text;
+    struct nk_str below;
+    struct nk_sheet_own_line line, other;
+    struct nk_text_writer out;
+    struct nk_style unused;
+    const char *all = nk_str_get_const(&now), *at, *known;
+    const nk_size len = (nk_size)nk_str_len_char(&now);
+    nk_size known_len;
+    char head[128];
+
+    /* the context keeps one text at a time: first that of the base ... */
+    nk_str_init(&ctx->own.text, &now.buffer.pool, NK_STYLE_OWN_MEMORY);
+    nk_write_begin(&out, head, sizeof(head));
+    nk_sheet_write_head(&out, "", base);
+    nk_write_end(&out);
+    nk_sheet_load_all(&w->base, ctx, &unused, head, out.len, bases, 0);
+    below = ctx->own.text;
+    known = nk_str_get_const(&below);
+    known_len = (nk_size)nk_str_len_char(&below);
+
+    /* ... then the lines to write */
+    nk_str_init(&ctx->own.text, &now.buffer.pool, NK_STYLE_OWN_MEMORY);
+    for (at = all; all && nk_sheet_next_own(&at, all + len, &line);) {
+        struct nk_style_word value;
+        if (known && nk_sheet_find_own(known, known_len, &line, &other) &&
+            nk_sheet_same_word(line.value, other.value) &&
+            !(nk_sheet_base_own(&w->base, &line, &value) &&
+                nk_sheet_uses_member(&w->base, value))) continue;
+        nk_sheet_add_own(ctx, &line);
+    }
+    for (at = known; known && nk_sheet_next_own(&at, known + known_len, &line);) {
+        const struct nk_style_own_value *own = nk_style_find_own(ctx, line.owner, line.name);
+        if (!own || (all && nk_sheet_find_own(all, len, &line, &other))) continue;
+        line.value = nk_sheet_text_word(own->standard);
+        nk_sheet_add_own(ctx, &line);
+    }
+    all = nk_str_get_const(&ctx->own.text);
+    if (all) nk_sheet_write_own(w, ctx, all, (nk_size)nk_str_len_char(&ctx->own.text));
+    nk_str_free(&ctx->own.text);
+    nk_str_free(&below);
+    ctx->own.text = now;
+}
+
+
+/* ===============================================================
+ *
+ *                          WRITING A STYLE SHEET
+ *
+ * Makes a short sheet out of a whole style. "now" is the look that the lines
+ * written so far give, "wanted" is the one to reach; a line is only written for
+ * what still differs.
+ * ===============================================================*/
+NK_LIB void
+nk_sheet_write_head(struct nk_text_writer *out, const char *name, const char *base)
+{
+    nk_write_text(out, "style \"");
+    for (; name && *name; ++name)
+        nk_write_char(out, *name == '"' || *name == '\n' ? '\'' : *name);
+    nk_write_text(out, "\"\nbase  ");
+    nk_write_text(out, base && *base ? base : "classic");
+    nk_write_char(out, '\n');
+}
+/* A color of the base that is taken from an element, as in "button.hover". */
+NK_LIB nk_bool
+nk_sheet_uses_member(struct nk_sheet *sheet, struct nk_style_word word)
+{
+    struct nk_style_tint tint;
+    struct nk_style_word name;
+    struct nk_color color;
+    int i, k;
+    for (i = 0; i < NK_SHEET_COLORS; ++i) {
+        if (!word.len || !nk_style_read_tint(word.text, word.len, &tint)) return nk_false;
+        name.text = tint.color;
+        name.len = tint.color_len;
+        if (nk_style_read_color(name, &color)) return nk_false;
+        for (k = 0; k < name.len; ++k) if (name.text[k] == '.') return nk_true;
+        for (k = 0; k < sheet->color_count; ++k)
+            if (nk_sheet_same_word(sheet->colors[k].name, name)) break;
+        if (k == sheet->color_count) return nk_false;
+        word = sheet->colors[k].value;
+    }
+    return nk_false;
+}
+/* A line can also change a member that was all right before: it is like the other
+ * one in the base. Such members get lines of their own; that can move others, so it
+ * is repeated until nothing is wrong any more. */
+NK_INTERN void
+nk_sheet_settle(struct nk_sheet_writer *w)
+{
+    struct nk_sheet_block top;
+    struct nk_sheet_state before;
+    struct nk_style_value value, wanted;
+    int i, wrong;
+    nk_sheet_top(&top);
+    for (i = 0; i < NK_SHEET_MEMBERS; ++i) {
+        const struct nk_sheet_choice *choice = &w->base.members[i];
+        if (choice->rank && choice->like < 0 && nk_style_get_value(&w->now, i, &value) &&
+            nk_style_value_color(&value) && nk_sheet_uses_member(&w->base, choice->value))
+            w->forced[i] = 1;
+    }
+    do {
+        wrong = 0;
+        nk_sheet_begin_try(w, &before);
+        nk_sheet_write_parts(w, &top, "", 0);
+        for (i = 0; nk_style_get_value(&w->now, i, &value); ++i) {
+            nk_style_get_value(w->wanted, i, &wanted);
+            if (nk_sheet_is_image(&wanted) || nk_sheet_same_value(w, &value, &wanted) ||
+                w->forced[i]) continue;
+            w->forced[i] = 1;
+            ++wrong;
+        }
+        nk_sheet_end_try(w, &before);
+    } while (wrong);
+}
+/* Everything but the values of programs. */
+NK_INTERN nk_bool
+nk_sheet_write_style(struct nk_sheet_writer *w, struct nk_text_writer *out,
+    struct nk_style *wanted, const char *name, const char *base,
+    const struct nk_style_bases *bases)
+{
+    struct nk_sheet_block top;
+    struct nk_text_writer head;
+    struct nk_color color;
+    char text[128];
+    int i;
+    nk_zero(w, sizeof(*w));
+    w->out = out;
+    w->wanted = wanted;
+    nk_write_begin(&head, text, sizeof(text));
+    nk_sheet_write_head(&head, "", base);
+    nk_write_end(&head);
+    if (!text[0] || !nk_sheet_load(&w->base, &w->now, text, head.len, bases, 0)) return nk_false;
+    for (i = 0; i < NK_SHEET_MEMBERS; ++i)
+        if (w->base.members[i].rank && w->base.members[i].like >= 0)
+            w->liked[w->liked_count++] = i;
+    if (!w->base.color_count && w->base.layer_count == 1 &&
+        (!base || !*base || nk_style_word_is(nk_sheet_text_word(base), "classic"))) nk_sheet_find_common(w);
+    while (w->named_count < NK_SHEET_NAMED &&
+        nk_sheet_often(w, 0, -1, &color) >= NK_SHEET_OFTEN) nk_sheet_name_color(w, color);
+    nk_sheet_settle(w);
+    nk_sheet_write_head(out, name, base);
+    nk_sheet_write_colors(w);
+    nk_sheet_top(&top);
+    nk_sheet_write_parts(w, &top, "", 0);
+    return nk_true;
+}
+NK_API nk_size
+nk_style_save_sheet(struct nk_context *ctx, const char *name, const char *base,
+    const struct nk_style_bases *bases, char *text, nk_size size)
+{
+    struct nk_sheet_writer w;
+    struct nk_text_writer out;
+    NK_ASSERT(ctx);
+    if (!ctx) return 0;
+    nk_write_begin(&out, text, size);
+    if (!nk_sheet_write_style(&w, &out, &ctx->style, name, base, bases)) return 0;
+    if (ctx->own.has_memory) nk_sheet_write_own_changes(&w, ctx, base, bases);
+    return nk_write_end(&out);
+}
+NK_API nk_size
+nk_style_convert(const char *old_text, nk_size len, const char *name, const char *base,
+    const struct nk_style_bases *bases, char *text, nk_size size)
+{
+    struct nk_sheet_writer w;
+    struct nk_text_writer out;
+    struct nk_style wanted;
+    const char *at = old_text, *end = old_text + len, *start;
+    int skipped;
+    if (!old_text) return 0;
+    nk_zero_struct(wanted);
+    nk_style_fill(&wanted, 0);
+    if (!nk_style_read_old(&wanted, old_text, end, 0)) return 0;
+    nk_style_is_old(&at, end, &skipped);
+    while (at < end && *at != '\n') ++at;
+    if (at < end) ++at;
+    nk_write_begin(&out, text, size);
+    for (start = at; at < end && *at == '#';) { /* what the file says about itself */
+        while (at < end && *at != '\n') ++at;
+        if (at < end) ++at;
+    }
+    nk_sheet_write_comments(&out, start, at, 0);
+    if (!nk_sheet_write_style(&w, &out, &wanted, name, base, bases)) return 0;
+    nk_sheet_write_own(&w, 0, at, (nk_size)(end - at));
+    return nk_write_end(&out);
+}
+/* What stands at the beginning of the styles that come with the library. */
+NK_GLOBAL const char nk_sheet_help[] =
+    "// A style has only what differs from its base; all of it is explained in\n"
+    "// resource/styles/README.md.\n"
+    "//\n"
+    "// background, text and selected are for all states at once. A single one is\n"
+    "// changed by normal, hover, active or text_normal, text_hover, text_active.\n"
+    "// Groups set several parts at once: scrollbars (both of them), buttons (all of\n"
+    "// a part), panels (popup, combo, contextual, menu, group and tooltip).\n";
+
+NK_API nk_size
+nk_style_classic_sheet(char *text, nk_size size)
+{
+    struct nk_text_writer out;
+    int i;
+    nk_write_begin(&out, text, size);
+    nk_write_text(&out, "// The look that is built into the library. Everything is painted with these\n"
+        "// colors: change one of them, and all of its places follow.\n//\n");
+    nk_write_text(&out, nk_sheet_help);
+    nk_sheet_write_head(&out, "Classic", 0);
+    nk_write_text(&out, "\ncolors {\n");
+    for (i = 0; i < NK_COLOR_COUNT; ++i) {
+        const enum nk_style_colors color = (enum nk_style_colors)i;
+        const char *name = nk_style_color_name(color);
+        nk_sheet_write_blanks(&out, 4);
+        nk_write_text(&out, name);
+        nk_sheet_write_blanks(&out, 24 - nk_strlen(name));
+        nk_style_write_color(&out, nk_style_table_color(color));
+        nk_write_char(&out, '\n');
+    }
+    nk_write_text(&out, "}\n");
+    return nk_write_end(&out);
+}
+
+
+/* ===============================================================
+ *
+ *                          VALUES OF PROGRAMS
+ *
+ * What the last sheet has said about them is kept as text, because a module may
+ * ask for its values long after that. Every line is "owner.name value", with
+ * colors as #rrggbb.
+ * ===============================================================*/
+NK_INTERN nk_bool
+nk_style_is_owner(struct nk_style_word line, struct nk_style_word owner)
+{
+    if (line.len <= owner.len || line.text[owner.len] != '.') return nk_false;
+    line.len = owner.len;
+    return nk_sheet_same_word(line, owner);
+}
+/* Takes the next line of the kept text apart. */
+NK_INTERN nk_bool
+nk_style_next_own(const struct nk_str *text, int *at, struct nk_style_word *name,
+    struct nk_style_word *value)
+{
+    const char *kept = nk_str_get_const(text);
+    const int len = nk_str_len_char(text);
+    if (!kept || *at >= len) return nk_false;
+    name->text = kept + *at;
+    for (name->len = 0; kept[*at] != ' '; ++*at) name->len++;
+    value->text = kept + ++*at;
+    for (value->len = 0; kept[*at] != '\n'; ++*at) value->len++;
+    ++*at;
+    return nk_true;
+}
+/* What was said first counts: the upper layers of a sheet come first. */
+NK_LIB void
+nk_style_add_own(struct nk_context *ctx, struct nk_style_word owner,
+    struct nk_style_word name, struct nk_style_word value)
+{
+    struct nk_str *text = &ctx->own.text;
+    struct nk_style_word old, unused;
+    int at = 0, before;
+    if (!ctx->own.has_memory) return;
+    while (nk_style_next_own(text, &at, &old, &unused)) {
+        if (!nk_style_is_owner(old, owner)) continue;
+        old.text += owner.len + 1;
+        old.len -= owner.len + 1;
+        if (nk_sheet_same_word(old, name)) return;
+    }
+    before = nk_str_len_char(text);
+    if (!nk_str_append_text_char(text, owner.text, owner.len) ||
+        !nk_str_append_text_char(text, ".", 1) ||
+        !nk_str_append_text_char(text, name.text, name.len) ||
+        !nk_str_append_text_char(text, " ", 1) ||
+        !nk_str_append_text_char(text, value.text, value.len) ||
+        !nk_str_append_text_char(text, "\n", 1)) /* no memory: no half lines */
+        nk_str_remove_chars(text, nk_str_len_char(text) - before);
+}
+NK_LIB void
+nk_style_forget_own(struct nk_context *ctx)
+{
+    if (ctx->own.has_memory) nk_str_clear(&ctx->own.text);
+}
+NK_LIB void
+nk_style_free_own(struct nk_context *ctx)
+{
+    if (ctx->own.has_memory) nk_str_free(&ctx->own.text);
+    nk_zero_struct(ctx->own);
+}
+NK_LIB const struct nk_style_own_value*
+nk_style_find_own(const struct nk_context *ctx, struct nk_style_word owner,
+    struct nk_style_word name)
+{
+    const struct nk_style_own_value *value;
+    int i;
+    if (!ctx) return 0;
+    for (i = 0; i < ctx->own.count; ++i) {
+        if (!nk_style_word_is(owner, ctx->own.known[i]->name)) continue;
+        for (value = ctx->own.known[i]->values; value->name; ++value)
+            if (nk_style_word_is(name, value->name)) return value;
+    }
+    return 0;
+}
+/* One value as it stands in a sheet; nk_false if it does not fit. */
+NK_LIB nk_bool
+nk_style_read_own(struct nk_sheet *sheet, struct nk_style *style,
+    enum nk_style_value_type type, struct nk_style_word text, void *data)
+{
+    const char *at = text.text, *end = text.text + text.len;
+    struct nk_style_value value;
+    struct nk_style_word word;
+    struct nk_vec2 pair;
+    if (type == NK_STYLE_VALUE_COLOR)
+        return nk_sheet_find_color(sheet, style, nk_sheet_next_value(&at, end), 0,
+            (struct nk_color*)data);
+    if (type == NK_STYLE_VALUE_PAIR) { /* one number stands for both */
+        if (!nk_style_read_number(nk_style_next_word(&at, end), &pair.x)) return nk_false;
+        pair.y = pair.x;
+        word = nk_style_next_word(&at, end);
+        if (word.len && !nk_style_read_number(word, &pair.y)) return nk_false;
+        *(struct nk_vec2*)data = pair;
+        return nk_true;
+    }
+    value.name[0] = 0;
+    value.type = type;
+    value.data = data;
+    return nk_style_read_value(&value, &at, end);
+}
+NK_INTERN void
+nk_style_know_own(struct nk_context *ctx, const struct nk_style_own *own)
+{
+    int i;
+    for (i = 0; i < ctx->own.count; ++i) if (ctx->own.known[i] == own) return;
+    NK_ASSERT(i < NK_STYLE_OWN_MAX);
+    if (i < NK_STYLE_OWN_MAX) ctx->own.known[ctx->own.count++] = own;
+}
+/* The standard value, then what the sheet says. */
+NK_INTERN void
+nk_style_present_own(struct nk_context *ctx, const struct nk_style_own *own,
+    const struct nk_style_own_value *value, void *data)
+{
+    const struct nk_style_word owner = nk_sheet_text_word(own->name);
+    struct nk_style_word name, text;
+    int at = 0;
+    const nk_bool fits = nk_style_read_own(0, &ctx->style, value->type,
+        nk_sheet_text_word(value->standard), data);
+    NK_ASSERT(fits); /* the standard value is written wrong */
+    NK_UNUSED(fits);
+    if (!ctx->own.has_memory) return;
+    while (nk_style_next_own(&ctx->own.text, &at, &name, &text)) {
+        if (!nk_style_is_owner(name, owner)) continue;
+        name.text += owner.len + 1;
+        name.len -= owner.len + 1;
+        if (!nk_style_word_is(name, value->name)) continue;
+        nk_style_read_own(0, &ctx->style, value->type, text, data);
+        return;
+    }
+}
+NK_API void
+nk_style_own(struct nk_context *ctx, const struct nk_style_own *own, void *values)
+{
+    const struct nk_style_own_value *value;
+    NK_ASSERT(ctx);
+    NK_ASSERT(own);
+    NK_ASSERT(values);
+    if (!ctx || !own || !values) return;
+    nk_style_know_own(ctx, own);
+    for (value = own->values; value->name; ++value)
+        nk_style_present_own(ctx, own, value, (nk_byte*)values + value->offset);
+}
+NK_API void
+nk_style_own_follow(struct nk_context *ctx, const struct nk_style_own *own,
+    void *values, void *last)
+{
+    const struct nk_style_own_value *value;
+    NK_ASSERT(ctx);
+    NK_ASSERT(own);
+    NK_ASSERT(values);
+    NK_ASSERT(last);
+    if (!ctx || !own || !values || !last) return;
+    nk_style_know_own(ctx, own);
+    for (value = own->values; value->name; ++value) {
+        nk_byte *present = (nk_byte*)values + value->offset;
+        nk_byte *before = (nk_byte*)last + value->offset;
+        const int size = value->type == NK_STYLE_VALUE_PAIR ? (int)sizeof(struct nk_vec2) :
+            value->type == NK_STYLE_VALUE_COLOR ? (int)sizeof(struct nk_color) : (int)sizeof(int);
+        int i;
+        for (i = 0; i < size && present[i] == before[i]; ++i);
+        nk_style_present_own(ctx, own, value, before);
+        if (i == size) NK_MEMCPY(present, before, (nk_size)size);
+    }
+}
+NK_API const struct nk_style_own*
+nk_style_get_own(const struct nk_context *ctx, int index)
+{
+    NK_ASSERT(ctx);
+    if (!ctx || index < 0 || index >= ctx->own.count) return 0;
+    return ctx->own.known[index];
+}
+/* Everything but the cursors and the font. */
+NK_LIB void
+nk_style_take_look(struct nk_style *style, const struct nk_style *look)
+{
+    const struct nk_style before = *style;
+    *style = *look;
+    style->font = before.font;
+    NK_MEMCPY((void*)style->cursors, before.cursors, sizeof(before.cursors));
+    style->cursor_active = before.cursor_active;
+    style->cursor_last = before.cursor_last;
+    style->cursor_visible = before.cursor_visible;
+}
+NK_API void
+nk_style_copy(struct nk_context *to, const struct nk_context *from)
+{
+    NK_ASSERT(to);
+    NK_ASSERT(from);
+    if (!to || !from || to == from) return;
+    nk_style_take_look(&to->style, &from->style);
+    to->style.font = from->style.font;
+    nk_style_forget_own(to);
+    if (to->own.has_memory && from->own.has_memory && nk_str_len_char(&from->own.text))
+        nk_str_append_text_char(&to->own.text, nk_str_get_const(&from->own.text),
+            nk_str_len_char(&from->own.text));
 }
 
 
@@ -22340,12 +25977,17 @@ NK_API void
 nk_style_load_all_cursors(struct nk_context *ctx, const struct nk_cursor *cursors)
 {
     int i = 0;
+    const struct nk_cursor *active;
     struct nk_style *style;
     NK_ASSERT(ctx);
     if (!ctx) return;
     style = &ctx->style;
-    for (i = 0; i < NK_CURSOR_COUNT; ++i)
+    active = style->cursor_active;
+    for (i = 0; i < NK_CURSOR_COUNT; ++i) {
+        /* the old ones may be gone after this: keep the shape, not the pointer */
+        if (active && active == style->cursors[i]) style->cursor_active = &cursors[i];
         style->cursors[i] = &cursors[i];
+    }
     style->cursor_visible = nk_true;
 }
 
@@ -22407,6 +26049,8 @@ nk_init_custom(struct nk_context *ctx, struct nk_buffer *cmds,
         /* create dynamic pool from buffer allocator */
         struct nk_allocator *alloc = &pool->pool;
         nk_pool_init(&ctx->pool, alloc, NK_POOL_DEFAULT_CAPACITY);
+        nk_str_init(&ctx->own.text, alloc, NK_STYLE_OWN_MEMORY);
+        ctx->own.has_memory = nk_true;
     }
     ctx->use_pool = nk_true;
     return 1;
@@ -22420,6 +26064,8 @@ nk_init(struct nk_context *ctx, const struct nk_allocator *alloc,
     nk_setup(ctx, font);
     nk_buffer_init(&ctx->memory, alloc, NK_DEFAULT_COMMAND_BUFFER_SIZE);
     nk_pool_init(&ctx->pool, alloc, NK_POOL_DEFAULT_CAPACITY);
+    nk_str_init(&ctx->own.text, alloc, NK_STYLE_OWN_MEMORY);
+    ctx->own.has_memory = nk_true;
     ctx->use_pool = nk_true;
     return 1;
 }
@@ -22462,6 +26108,7 @@ nk_free(struct nk_context *ctx)
     nk_buffer_free(&ctx->memory);
     if (ctx->use_pool)
         nk_pool_free(&ctx->pool);
+    nk_style_free_own(ctx);
 
     nk_zero(&ctx->input, sizeof(ctx->input));
     nk_zero(&ctx->style, sizeof(ctx->style));
@@ -22496,11 +26143,14 @@ nk_clear(struct nk_context *ctx)
     ctx->typing_found = nk_false;
     ctx->keeps_tab = ctx->keeps_tab_found;
     ctx->keeps_tab_found = nk_false;
+    ctx->keeps_enter = ctx->keeps_enter_found;
+    ctx->keeps_enter_found = nk_false;
     ctx->next_id = 0;
     ctx->item_address = 0;
     ctx->scope_count = 0;
     nk_focus_forget(ctx);
     nk_hotkey_end(ctx);
+    nk_input_end_hold(ctx);
     if (!ctx->has_caret) ctx->composing_len = 0;
     ctx->memory.calls = 0;
     ctx->last_widget_state = 0;
@@ -22534,6 +26184,9 @@ nk_clear(struct nk_context *ctx)
         if (iter->popup.win && iter->popup.win->seq != ctx->seq) {
             nk_free_window(ctx, iter->popup.win);
             iter->popup.win = 0;
+            /* nobody else gives the input back to the last window, if the popup was
+             * not closed but the program does not show it any more */
+            if (iter == ctx->end) iter->flags &= ~(nk_flags)NK_WINDOW_ROM;
         }
         /* remove unused window state tables */
         {struct nk_table *n, *it = iter->tables;
@@ -22996,6 +26649,14 @@ nk_item_data(struct nk_context *ctx, const void *data, int len)
     ctx->item_id = ctx->item_named ? ctx->next_id :
         nk_id_hash(data, len, nk_id_scope(ctx));
     ctx->next_id = 0;
+    ctx->item_edited = 0;
+    ctx->edit_finished = ctx->item_changed = nk_false;
+    if (ctx->current) {
+        struct nk_item *edited = ctx->current->edited;
+        const nk_bool first = nk_item_find(&edited[0], ctx->item_id);
+        const nk_bool second = nk_item_find(&edited[1], ctx->item_id);
+        if (first || second) ctx->item_edited = &edited[first ? 0 : 1];
+    }
     return ctx->item_id;
 }
 NK_LIB nk_hash
@@ -23273,6 +26934,9 @@ nk_focus_read_input(struct nk_context *ctx)
         if (enter || nk_input_is_scan_pressed(in, NK_SCAN_SPACE))
             f->press = nk_true;
     }
+    /* a field with one line has no use for Enter */
+    if (enter && !ctrl && !alt && (typing ? !ctx->keeps_enter : !f->shown))
+        f->confirm = nk_true;
     if (escape || nk_input_is_scan_pressed(in, NK_SCAN_ESCAPE))
         f->cancel = nk_true;
     if (shift && f->shown && (menu || nk_input_is_scan_pressed(in, NK_SCAN_F10)))
@@ -23308,7 +26972,7 @@ nk_focus_forget(struct nk_context *ctx)
 {
     struct nk_focus *f = &ctx->focus;
     f->move = NK_FOCUS_STAY;
-    f->press = f->cancel = f->menu = f->here = f->entered = nk_false;
+    f->press = f->confirm = f->cancel = f->menu = f->here = f->entered = nk_false;
     f->searching = 0;
     f->list_offset = 0;
 }
@@ -23517,6 +27181,14 @@ nk_focus_set(struct nk_context *ctx, nk_hash id)
     w->reveal = nk_true;
     w->adjust = nk_false;
 }
+NK_API void
+nk_focus_default(struct nk_context *ctx, nk_hash id)
+{
+    NK_ASSERT(ctx);
+    NK_ASSERT(ctx->current);
+    if (!ctx || !ctx->current) return;
+    ctx->current->focus.enter = id;
+}
 NK_API nk_bool
 nk_focus_widget(struct nk_context *ctx, const char *name, struct nk_rect bounds,
     enum nk_widget_layout_states state)
@@ -23529,11 +27201,33 @@ nk_focus_widget(struct nk_context *ctx, const char *name, struct nk_rect bounds,
     return nk_focus_item(ctx, nk_item_data(ctx, name, nk_strlen(name)), bounds, state);
 }
 /* The window that can become the active one, also for its popup. */
-NK_INTERN const struct nk_window*
+NK_LIB const struct nk_window*
 nk_focus_root(const struct nk_window *win)
 {
     while (win->parent) win = win->parent;
     return win;
+}
+/* Whether a value that is being changed or an open popup comes before the window. */
+NK_LIB nk_bool
+nk_focus_is_covered(const struct nk_context *ctx, const struct nk_window *win)
+{
+    const struct nk_popup_state *popup = &win->popup;
+    if (win->focus.adjust) return nk_true;
+    return popup->win && popup->active && popup->type != NK_PANEL_TOOLTIP &&
+        popup->win->seq + 1 >= ctx->seq;
+}
+/* Whether Enter without a frame is meant for this element. */
+NK_INTERN nk_bool
+nk_focus_confirms(struct nk_context *ctx, nk_hash id, struct nk_rect bounds,
+    enum nk_widget_layout_states state)
+{
+    const struct nk_window *win = ctx->current;
+    if (!ctx->focus.confirm || !id || id != win->focus.enter ||
+        state == NK_WIDGET_DISABLED || nk_focus_is_covered(ctx, win)) return nk_false;
+    ctx->focus.confirm = nk_false;
+    if (state != NK_WIDGET_INVALID) return nk_true;
+    nk_focus_reveal(win->layout, bounds); /* nobody should press what they do not see */
+    return nk_false;
 }
 /* Every element that can be used without a mouse passes here once per frame, also
  * those that are scrolled away. Returns true if it is pressed. */
@@ -23548,7 +27242,7 @@ nk_focus_item(struct nk_context *ctx, nk_hash id, struct nk_rect bounds,
     struct nk_focus_target item;
     const nk_bool usable = state != NK_WIDGET_DISABLED;
     const nk_bool visible = state != NK_WIDGET_INVALID;
-    nk_bool mine;
+    nk_bool mine, confirmed;
 
     item.id = id;
     item.order = w->item.count;
@@ -23559,6 +27253,7 @@ nk_focus_item(struct nk_context *ctx, nk_hash id, struct nk_rect bounds,
     f->here = nk_false;
     if ((layout->flags & (nk_flags)NK_WINDOW_NOT_INTERACTIVE && !f->anyway) ||
         nk_focus_root(win) != ctx->active) return nk_false;
+    confirmed = nk_focus_confirms(ctx, id, bounds, state);
 
     if ((state == NK_WIDGET_VALID &&
         nk_input_is_mouse_pressed(&ctx->input, NK_BUTTON_LEFT)) ||
@@ -23572,7 +27267,7 @@ nk_focus_item(struct nk_context *ctx, nk_hash id, struct nk_rect bounds,
         mine = nk_true;
     }
     nk_focus_consider(ctx, win, &item, visible, usable, mine);
-    if (!mine) return nk_false;
+    if (!mine) return confirmed;
 
     f->here = nk_true;
     w->bounds = bounds;
@@ -23596,7 +27291,7 @@ nk_focus_item(struct nk_context *ctx, nk_hash id, struct nk_rect bounds,
         w->inside = f->fixed;
         w->clip = layout->clip;
     }
-    if (!f->press || !usable) return nk_false;
+    if (!f->press || !usable) return confirmed;
     f->press = nk_false;
     return nk_true;
 }
@@ -23687,11 +27382,11 @@ NK_LIB nk_bool
 nk_focus_leaves(struct nk_context *ctx)
 {
     struct nk_focus *f = &ctx->focus;
-    if (!f->here) return nk_false;
-    if (f->cancel && f->shown) {
-        f->cancel = nk_false;
+    if (f->cancel && nk_focus_root(ctx->current) == ctx->active) {
+        f->cancel = nk_false; /* also if the mouse or the program has chosen it */
         return nk_true;
     }
+    if (!f->here) return nk_false;
     return f->move != NK_FOCUS_STAY;
 }
 /* Whether the menu of the right mouse button was asked for in this area. */
@@ -23721,8 +27416,11 @@ nk_focus_end(struct nk_context *ctx, struct nk_window *win)
         nk_push_scissor(&win->buffer, old_clip);
     }
     w->draw = nk_false;
+    w->enter = 0;
     nk_focus_finish_move(ctx, win);
     nk_item_end(&w->item);
+    nk_item_end(&win->edited[0]);
+    nk_item_end(&win->edited[1]);
     if (!w->item.id) w->adjust = nk_false;
 }
 
@@ -23798,6 +27496,32 @@ nk_hotkey_end(struct nk_context *ctx)
     NK_MEMCPY(f->old_hotkeys, f->hotkeys, sizeof(f->hotkeys));
     f->old_hotkey_count = f->hotkey_count;
     f->hotkey_count = 0;
+}
+
+
+/* ===============================================================
+ *
+ *                             CANCEL
+ *
+ * One press does one thing: whoever takes it clears the wish. Fields, lists and
+ * menus take it by themselves while they are built, everything else asks here.
+ * ===============================================================*/
+NK_API nk_bool
+nk_cancel(struct nk_context *ctx)
+{
+    const struct nk_window *win, *root;
+    NK_ASSERT(ctx);
+    if (!ctx || !ctx->focus.cancel) return nk_false;
+    if (ctx->is_typing) return nk_false; /* the field comes first */
+    win = ctx->current ? ctx->current : ctx->active;
+    if (win) {
+        for (root = win; root->parent;) root = root->parent;
+        if (root != ctx->active) return nk_false;
+        if (ctx->current && (win->flags | root->flags) & NK_WINDOW_NO_CANCEL) return nk_false;
+        if (nk_focus_is_covered(ctx, win)) return nk_false;
+    }
+    ctx->focus.cancel = nk_false;
+    return nk_true;
 }
 
 
@@ -23882,6 +27606,148 @@ nk_panel_is_nonblock(enum nk_panel_type type)
 {
     return ((int)type & (int)NK_PANEL_SET_NONBLOCK)?1:0;
 }
+NK_INTERN struct nk_rect
+nk_panel_header_bounds(const struct nk_context *ctx, const struct nk_window *win)
+{
+    const struct nk_style_window_header *style = &ctx->style.window.header;
+    struct nk_rect header;
+    header.x = win->bounds.x;
+    header.y = win->bounds.y;
+    header.w = win->bounds.w;
+    header.h = ctx->style.font->height + 2.0f * style->padding.y;
+    header.h += 2.0f * style->label_padding.y;
+    return header;
+}
+/* The title bar moves the window; one without a title is moved at its upper edge. */
+NK_INTERN void
+nk_panel_drag(struct nk_context *ctx, struct nk_window *win, struct nk_input *in,
+    const char *title, float padding)
+{
+    nk_bool left_mouse_down;
+    unsigned int left_mouse_clicked;
+    int left_mouse_click_in_cursor;
+    struct nk_rect header = nk_panel_header_bounds(ctx, win);
+    if (!nk_panel_has_header(win->flags, title)) header.h = padding;
+
+    left_mouse_down = in->mouse.buttons[NK_BUTTON_LEFT].down;
+    left_mouse_clicked = in->mouse.buttons[NK_BUTTON_LEFT].clicked;
+    left_mouse_click_in_cursor = nk_input_has_mouse_click_down_in_rect(in,
+        NK_BUTTON_LEFT, header, nk_true);
+    if (left_mouse_down && left_mouse_click_in_cursor && !left_mouse_clicked) {
+        win->bounds.x = win->bounds.x + in->mouse.delta.x;
+        win->bounds.y = win->bounds.y + in->mouse.delta.y;
+        in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.x += in->mouse.delta.x;
+        in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.y += in->mouse.delta.y;
+        ctx->style.cursor_active = ctx->style.cursors[NK_CURSOR_MOVE];
+    }
+}
+/* Draws the title bar and asks its buttons. */
+NK_INTERN void
+nk_panel_header(struct nk_context *ctx, struct nk_window *win, struct nk_input *in,
+    const char *title, struct nk_rect header)
+{
+    struct nk_text text;
+    const struct nk_style_item *background = 0;
+    const struct nk_style *style = &ctx->style;
+    const struct nk_user_font *font = style->font;
+    struct nk_panel *layout = win->layout;
+    struct nk_command_buffer *out = &win->buffer;
+
+    /* select correct header background and text color */
+    if (ctx->active == win) {
+        background = &style->window.header.active;
+        text.text = style->window.header.label_active;
+    } else if (nk_input_is_mouse_hovering_rect(&ctx->input, header)) {
+        background = &style->window.header.hover;
+        text.text = style->window.header.label_hover;
+    } else {
+        background = &style->window.header.normal;
+        text.text = style->window.header.label_normal;
+    }
+
+    /* draw header background */
+    header.h += 1.0f;
+
+    switch(background->type) {
+        case NK_STYLE_ITEM_IMAGE:
+            text.background = nk_rgba(0,0,0,0);
+            nk_draw_image(&win->buffer, header, &background->data.image, nk_white);
+            break;
+        case NK_STYLE_ITEM_NINE_SLICE:
+            text.background = nk_rgba(0, 0, 0, 0);
+            nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_white);
+            break;
+        case NK_STYLE_ITEM_COLOR:
+            text.background = background->data.color;
+            nk_fill_rect(out, header, 0, background->data.color);
+            break;
+    }
+
+    /* window close button */
+    {struct nk_rect button;
+    button.y = header.y + style->window.header.padding.y;
+    button.h = header.h - 2 * style->window.header.padding.y;
+    button.w = button.h;
+    if (win->flags & NK_WINDOW_CLOSABLE) {
+        nk_flags ws = 0;
+        if (style->window.header.align == NK_HEADER_RIGHT) {
+            button.x = (header.w + header.x) - (button.w + style->window.header.padding.x);
+            header.w -= button.w + style->window.header.spacing.x + style->window.header.padding.x;
+        } else {
+            button.x = header.x + style->window.header.padding.x;
+            header.x += button.w + style->window.header.spacing.x + style->window.header.padding.x;
+        }
+
+        layout->close_button = button;
+        if ((nk_do_button_symbol(&ws, &win->buffer, button,
+            style->window.header.close_symbol, NK_BUTTON_DEFAULT,
+            &style->window.header.close_button, in, style->font) &&
+            !(win->flags & NK_WINDOW_ROM)) || win->focus.close)
+        {
+            layout->flags |= NK_WINDOW_HIDDEN;
+            layout->flags &= (nk_flags)~NK_WINDOW_MINIMIZED;
+        }
+    }
+
+    /* window minimize button */
+    if (win->flags & NK_WINDOW_MINIMIZABLE) {
+        nk_flags ws = 0;
+        if (style->window.header.align == NK_HEADER_RIGHT) {
+            button.x = (header.w + header.x) - button.w;
+            if (!(win->flags & NK_WINDOW_CLOSABLE)) {
+                button.x -= style->window.header.padding.x;
+                header.w -= style->window.header.padding.x;
+            }
+            header.w -= button.w + style->window.header.spacing.x;
+        } else {
+            button.x = header.x;
+            header.x += button.w + style->window.header.spacing.x + style->window.header.padding.x;
+        }
+        layout->minimize_button = button;
+        if ((nk_do_button_symbol(&ws, &win->buffer, button, (layout->flags & NK_WINDOW_MINIMIZED)?
+            style->window.header.maximize_symbol: style->window.header.minimize_symbol,
+            NK_BUTTON_DEFAULT, &style->window.header.minimize_button, in, style->font) &&
+            !(win->flags & NK_WINDOW_ROM)) || win->focus.minimize)
+            layout->flags = (layout->flags & NK_WINDOW_MINIMIZED) ?
+                layout->flags & (nk_flags)~NK_WINDOW_MINIMIZED:
+                layout->flags | NK_WINDOW_MINIMIZED;
+    }}
+    win->focus.close = win->focus.minimize = nk_false;
+
+    {/* window header title */
+    int text_len = nk_strlen(title);
+    struct nk_rect label = {0,0,0,0};
+    float t = font->width(font->userdata, font->height, title, text_len);
+    text.padding = nk_vec2(0,0);
+
+    label.x = header.x + style->window.header.padding.x;
+    label.x += style->window.header.label_padding.x;
+    label.y = header.y + style->window.header.label_padding.y;
+    label.h = font->height + 2 * style->window.header.label_padding.y;
+    label.w = t + 2 * style->window.header.spacing.x;
+    label.w = NK_CLAMP(0, label.w, header.x + header.w - label.x);
+    nk_widget_text(out, label, (const char*)title, text_len, &text, NK_TEXT_LEFT, font);}
+}
 NK_LIB nk_bool
 nk_panel_begin(struct nk_context *ctx, const char *title, enum nk_panel_type panel_type)
 {
@@ -23890,7 +27756,6 @@ nk_panel_begin(struct nk_context *ctx, const char *title, enum nk_panel_type pan
     struct nk_panel *layout;
     struct nk_command_buffer *out;
     const struct nk_style *style;
-    const struct nk_user_font *font;
 
     struct nk_vec2 scrollbar_size;
     struct nk_vec2 panel_padding;
@@ -23907,7 +27772,6 @@ nk_panel_begin(struct nk_context *ctx, const char *title, enum nk_panel_type pan
     }
     /* pull state into local stack */
     style = &ctx->style;
-    font = style->font;
     win = ctx->current;
     layout = win->layout;
     out = &win->buffer;
@@ -23921,32 +27785,7 @@ nk_panel_begin(struct nk_context *ctx, const char *title, enum nk_panel_type pan
 
     /* window movement */
     if ((win->flags & NK_WINDOW_MOVABLE) && !(win->flags & NK_WINDOW_ROM)) {
-        nk_bool left_mouse_down;
-        unsigned int left_mouse_clicked;
-        int left_mouse_click_in_cursor;
-
-        /* calculate draggable window space */
-        struct nk_rect header;
-        header.x = win->bounds.x;
-        header.y = win->bounds.y;
-        header.w = win->bounds.w;
-        if (nk_panel_has_header(win->flags, title)) {
-            header.h = font->height + 2.0f * style->window.header.padding.y;
-            header.h += 2.0f * style->window.header.label_padding.y;
-        } else header.h = panel_padding.y;
-
-        /* window movement by dragging */
-        left_mouse_down = in->mouse.buttons[NK_BUTTON_LEFT].down;
-        left_mouse_clicked = in->mouse.buttons[NK_BUTTON_LEFT].clicked;
-        left_mouse_click_in_cursor = nk_input_has_mouse_click_down_in_rect(in,
-            NK_BUTTON_LEFT, header, nk_true);
-        if (left_mouse_down && left_mouse_click_in_cursor && !left_mouse_clicked) {
-            win->bounds.x = win->bounds.x + in->mouse.delta.x;
-            win->bounds.y = win->bounds.y + in->mouse.delta.y;
-            in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.x += in->mouse.delta.x;
-            in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.y += in->mouse.delta.y;
-            ctx->style.cursor_active = ctx->style.cursors[NK_CURSOR_MOVE];
-        }
+        nk_panel_drag(ctx, win, in, title, panel_padding.y);
     }
 
     /* setup panel */
@@ -23993,117 +27832,13 @@ nk_panel_begin(struct nk_context *ctx, const char *title, enum nk_panel_type pan
     /* panel header */
     if (nk_panel_has_header(win->flags, title))
     {
-        struct nk_text text;
-        struct nk_rect header;
-        const struct nk_style_item *background = 0;
-
-        /* calculate header bounds */
-        header.x = win->bounds.x;
-        header.y = win->bounds.y;
-        header.w = win->bounds.w;
-        header.h = font->height + 2.0f * style->window.header.padding.y;
-        header.h += (2.0f * style->window.header.label_padding.y);
-
+        const struct nk_rect header = nk_panel_header_bounds(ctx, win);
         /* shrink panel by header */
         layout->header_height = header.h;
         layout->bounds.y += header.h;
         layout->bounds.h -= header.h;
         layout->at_y += header.h;
-
-        /* select correct header background and text color */
-        if (ctx->active == win) {
-            background = &style->window.header.active;
-            text.text = style->window.header.label_active;
-        } else if (nk_input_is_mouse_hovering_rect(&ctx->input, header)) {
-            background = &style->window.header.hover;
-            text.text = style->window.header.label_hover;
-        } else {
-            background = &style->window.header.normal;
-            text.text = style->window.header.label_normal;
-        }
-
-        /* draw header background */
-        header.h += 1.0f;
-
-        switch(background->type) {
-            case NK_STYLE_ITEM_IMAGE:
-                text.background = nk_rgba(0,0,0,0);
-                nk_draw_image(&win->buffer, header, &background->data.image, nk_white);
-                break;
-            case NK_STYLE_ITEM_NINE_SLICE:
-                text.background = nk_rgba(0, 0, 0, 0);
-                nk_draw_nine_slice(&win->buffer, header, &background->data.slice, nk_white);
-                break;
-            case NK_STYLE_ITEM_COLOR:
-                text.background = background->data.color;
-                nk_fill_rect(out, header, 0, background->data.color);
-                break;
-        }
-
-        /* window close button */
-        {struct nk_rect button;
-        button.y = header.y + style->window.header.padding.y;
-        button.h = header.h - 2 * style->window.header.padding.y;
-        button.w = button.h;
-        if (win->flags & NK_WINDOW_CLOSABLE) {
-            nk_flags ws = 0;
-            if (style->window.header.align == NK_HEADER_RIGHT) {
-                button.x = (header.w + header.x) - (button.w + style->window.header.padding.x);
-                header.w -= button.w + style->window.header.spacing.x + style->window.header.padding.x;
-            } else {
-                button.x = header.x + style->window.header.padding.x;
-                header.x += button.w + style->window.header.spacing.x + style->window.header.padding.x;
-            }
-
-            layout->close_button = button;
-            if ((nk_do_button_symbol(&ws, &win->buffer, button,
-                style->window.header.close_symbol, NK_BUTTON_DEFAULT,
-                &style->window.header.close_button, in, style->font) &&
-                !(win->flags & NK_WINDOW_ROM)) || win->focus.close)
-            {
-                layout->flags |= NK_WINDOW_HIDDEN;
-                layout->flags &= (nk_flags)~NK_WINDOW_MINIMIZED;
-            }
-        }
-
-        /* window minimize button */
-        if (win->flags & NK_WINDOW_MINIMIZABLE) {
-            nk_flags ws = 0;
-            if (style->window.header.align == NK_HEADER_RIGHT) {
-                button.x = (header.w + header.x) - button.w;
-                if (!(win->flags & NK_WINDOW_CLOSABLE)) {
-                    button.x -= style->window.header.padding.x;
-                    header.w -= style->window.header.padding.x;
-                }
-                header.w -= button.w + style->window.header.spacing.x;
-            } else {
-                button.x = header.x;
-                header.x += button.w + style->window.header.spacing.x + style->window.header.padding.x;
-            }
-            layout->minimize_button = button;
-            if ((nk_do_button_symbol(&ws, &win->buffer, button, (layout->flags & NK_WINDOW_MINIMIZED)?
-                style->window.header.maximize_symbol: style->window.header.minimize_symbol,
-                NK_BUTTON_DEFAULT, &style->window.header.minimize_button, in, style->font) &&
-                !(win->flags & NK_WINDOW_ROM)) || win->focus.minimize)
-                layout->flags = (layout->flags & NK_WINDOW_MINIMIZED) ?
-                    layout->flags & (nk_flags)~NK_WINDOW_MINIMIZED:
-                    layout->flags | NK_WINDOW_MINIMIZED;
-        }}
-        win->focus.close = win->focus.minimize = nk_false;
-
-        {/* window header title */
-        int text_len = nk_strlen(title);
-        struct nk_rect label = {0,0,0,0};
-        float t = font->width(font->userdata, font->height, title, text_len);
-        text.padding = nk_vec2(0,0);
-
-        label.x = header.x + style->window.header.padding.x;
-        label.x += style->window.header.label_padding.x;
-        label.y = header.y + style->window.header.label_padding.y;
-        label.h = font->height + 2 * style->window.header.label_padding.y;
-        label.w = t + 2 * style->window.header.spacing.x;
-        label.w = NK_CLAMP(0, label.w, header.x + header.w - label.x);
-        nk_widget_text(out, label, (const char*)title, text_len, &text, NK_TEXT_LEFT, font);}
+        nk_panel_header(ctx, win, in, title, header);
     }
 
     /* draw window background */
@@ -24148,7 +27883,8 @@ nk_panel_focus_header(struct nk_context *ctx, struct nk_window *win)
             nk_item_data(ctx, "#minimize", 9), layout->minimize_button, win->bounds);
     if (layout->close_button.w > 0)
         win->focus.close = nk_focus_fixed_item(ctx,
-            nk_item_data(ctx, "#close", 6), layout->close_button, win->bounds);
+            nk_item_data(ctx, "#close", 6), layout->close_button, win->bounds) ||
+            (layout->type == NK_PANEL_POPUP && nk_cancel(ctx));
 }
 /* What is typed into or open: is it still there? */
 NK_INTERN void
@@ -24159,13 +27895,13 @@ nk_panel_end_items(struct nk_context *ctx, struct nk_window *window)
     struct nk_popup_state *popup = &window->popup;
 
     if (!nk_item_end(&property->item) && property->state == NK_PROPERTY_EDIT)
-        ctx->typing_found = ctx->keep_text = nk_true;
+        ctx->typing_found = ctx->keeps_enter_found = ctx->keep_text = nk_true;
     nk_item_end(&property->prev_item);
     if (!property->item.id) property->active = property->state = 0;
     if (!property->prev_item.id) property->prev_state = 0;
 
     if (!nk_item_end(&edit->item) && edit->active)
-        ctx->typing_found = ctx->keep_text = nk_true;
+        ctx->typing_found = ctx->keeps_enter_found = ctx->keep_text = nk_true;
     if (!edit->item.id) edit->active = 0;
     edit->focus_next = nk_false;
 
@@ -24173,6 +27909,218 @@ nk_panel_end_items(struct nk_context *ctx, struct nk_window *window)
         popup->type == NK_PANEL_COMBO)
         popup->win->seq = ctx->seq; /* stays open until the next frame */
     nk_item_end(&popup->contextual);
+}
+/* A panel as high as its content: its background is known only at the end. */
+NK_INTERN void
+nk_panel_fit(struct nk_context *ctx, struct nk_window *window)
+{
+    struct nk_panel *layout = window->layout;
+    struct nk_command_buffer *out = &window->buffer;
+    const struct nk_style *style = &ctx->style;
+    const struct nk_vec2 scrollbar_size = style->window.scrollbar_size;
+    const struct nk_vec2 panel_padding = nk_panel_get_padding(style, layout->type);
+    /* update panel height to fit dynamic growth */
+    struct nk_rect empty_space;
+    if (layout->at_y < (layout->bounds.y + layout->bounds.h))
+        layout->bounds.h = layout->at_y - layout->bounds.y;
+
+    /* fill top empty space */
+    empty_space.x = window->bounds.x;
+    empty_space.y = layout->bounds.y;
+    empty_space.h = panel_padding.y;
+    empty_space.w = window->bounds.w;
+    nk_fill_rect(out, empty_space, 0, style->window.background);
+
+    /* fill left empty space */
+    empty_space.x = window->bounds.x;
+    empty_space.y = layout->bounds.y;
+    empty_space.w = panel_padding.x + layout->border;
+    empty_space.h = layout->bounds.h;
+    nk_fill_rect(out, empty_space, 0, style->window.background);
+
+    /* fill right empty space */
+    empty_space.x = layout->bounds.x + layout->bounds.w;
+    empty_space.y = layout->bounds.y;
+    empty_space.w = panel_padding.x + layout->border;
+    empty_space.h = layout->bounds.h;
+    if (*layout->offset_y == 0 && !(layout->flags & NK_WINDOW_NO_SCROLLBAR))
+        empty_space.w += scrollbar_size.x;
+    nk_fill_rect(out, empty_space, 0, style->window.background);
+
+    /* fill bottom empty space */
+    if (layout->footer_height > 0) {
+        empty_space.x = window->bounds.x;
+        empty_space.y = layout->bounds.y + layout->bounds.h;
+        empty_space.w = window->bounds.w;
+        empty_space.h = layout->footer_height;
+        nk_fill_rect(out, empty_space, 0, style->window.background);
+    }
+}
+NK_INTERN void
+nk_panel_scrollbars(struct nk_context *ctx, struct nk_window *window,
+    struct nk_input *in)
+{
+    struct nk_panel *layout = window->layout;
+    struct nk_command_buffer *out = &window->buffer;
+    const struct nk_style *style = &ctx->style;
+    const struct nk_vec2 scrollbar_size = style->window.scrollbar_size;
+    const struct nk_vec2 panel_padding = nk_panel_get_padding(style, layout->type);
+    struct nk_rect scroll;
+    int scroll_has_scrolling;
+    float scroll_target;
+    float scroll_offset;
+    float scroll_step;
+    float scroll_inc;
+
+    /* mouse wheel scrolling */
+    if (nk_panel_is_sub(layout->type))
+    {
+        /* sub-window mouse wheel scrolling */
+        struct nk_window *root_window = window;
+        struct nk_panel *root_panel = window->layout;
+        while (root_panel->parent)
+            root_panel = root_panel->parent;
+        while (root_window->parent)
+            root_window = root_window->parent;
+
+        /* only allow scrolling if parent window is active */
+        scroll_has_scrolling = nk_false;
+        if ((root_window == ctx->active) && layout->has_scrolling) {
+            /* and panel is being hovered and inside clip rect*/
+            if (nk_input_is_mouse_hovering_rect(in, layout->bounds) &&
+                NK_INTERSECT(layout->bounds.x, layout->bounds.y, layout->bounds.w, layout->bounds.h,
+                    root_panel->clip.x, root_panel->clip.y, root_panel->clip.w, root_panel->clip.h))
+            {
+                /* deactivate all parent scrolling */
+                root_panel = window->layout;
+                while (root_panel->parent) {
+                    root_panel->has_scrolling = nk_false;
+                    root_panel = root_panel->parent;
+                }
+                root_panel->has_scrolling = nk_false;
+                scroll_has_scrolling = nk_true;
+            }
+        }
+    } else {
+        /* window mouse wheel scrolling */
+        scroll_has_scrolling = (window == ctx->active) && layout->has_scrolling;
+        if (in && (in->mouse.scroll_delta.y > 0 || in->mouse.scroll_delta.x > 0) && scroll_has_scrolling)
+            window->scrolled = nk_true;
+        else window->scrolled = nk_false;
+    }
+
+    {
+        /* vertical scrollbar */
+        nk_flags state = 0;
+        scroll.x = layout->bounds.x + layout->bounds.w + panel_padding.x;
+        scroll.y = layout->bounds.y;
+        scroll.w = scrollbar_size.x;
+        scroll.h = layout->bounds.h;
+
+        scroll_offset = (float)*layout->offset_y;
+        scroll_step = scroll.h * 0.10f;
+        scroll_inc = scroll.h * 0.01f;
+        scroll_target = (float)(int)(layout->at_y - scroll.y);
+        scroll_offset = nk_do_scrollbarv(&state, out, scroll, scroll_has_scrolling,
+            scroll_offset, scroll_target, scroll_step, scroll_inc,
+            &ctx->style.scrollv, in, style->font);
+        *layout->offset_y = (nk_uint)scroll_offset;
+        if (in && scroll_has_scrolling)
+            in->mouse.scroll_delta.y = 0;
+    }
+    {
+        /* horizontal scrollbar */
+        nk_flags state = 0;
+        scroll.x = layout->bounds.x;
+        scroll.y = layout->bounds.y + layout->bounds.h;
+        scroll.w = layout->bounds.w;
+        scroll.h = scrollbar_size.y;
+
+        scroll_offset = (float)*layout->offset_x;
+        scroll_target = (float)(int)(layout->max_x - scroll.x);
+        scroll_step = layout->max_x * 0.05f;
+        scroll_inc = layout->max_x * 0.005f;
+        scroll_offset = nk_do_scrollbarh(&state, out, scroll, scroll_has_scrolling,
+            scroll_offset, scroll_target, scroll_step, scroll_inc,
+            &ctx->style.scrollh, in, style->font);
+        *layout->offset_x = (nk_uint)scroll_offset;
+    }
+}
+/* The grip in the lower corner that changes the size of the window. */
+NK_INTERN void
+nk_panel_scale(struct nk_context *ctx, struct nk_window *window,
+    struct nk_input *in)
+{
+    struct nk_panel *layout = window->layout;
+    struct nk_command_buffer *out = &window->buffer;
+    const struct nk_style *style = &ctx->style;
+    const struct nk_vec2 scrollbar_size = style->window.scrollbar_size;
+    const struct nk_vec2 panel_padding = nk_panel_get_padding(style, layout->type);
+    /* calculate scaler bounds */
+    struct nk_rect scaler;
+    scaler.w = scrollbar_size.x;
+    scaler.h = scrollbar_size.y;
+    scaler.y = layout->bounds.y + layout->bounds.h;
+    if (layout->flags & NK_WINDOW_SCALE_LEFT)
+        scaler.x = layout->bounds.x - panel_padding.x * 0.5f;
+    else scaler.x = layout->bounds.x + layout->bounds.w + panel_padding.x;
+    if (layout->flags & NK_WINDOW_NO_SCROLLBAR)
+        scaler.x -= scaler.w;
+
+    /* draw scaler */
+    {const struct nk_style_item *item = &style->window.scaler;
+    if (item->type == NK_STYLE_ITEM_IMAGE)
+        nk_draw_image(out, scaler, &item->data.image, nk_white);
+    else {
+        /* a grip: slanted lines, the longer the farther from the corner */
+        const nk_bool left = (layout->flags & NK_WINDOW_SCALE_LEFT) != 0;
+        const float size = NK_MIN(scaler.w, scaler.h);
+        const float corner = left ? scaler.x : scaler.x + scaler.w;
+        const float bottom = scaler.y + scaler.h;
+        int i;
+        for (i = 1; i <= 2; ++i) {
+            const float near_to = size * 0.2f;
+            const float far_from = near_to + size * 0.35f * (float)i;
+            nk_soft_line(out, corner + (left ? near_to : -near_to),
+                bottom - far_from, corner + (left ? far_from : -far_from),
+                bottom - near_to, NK_MAX(size / 10, 1.5f), item->data.color);
+        }
+    }}
+
+    /* do window scaling */
+    if (!(window->flags & NK_WINDOW_ROM)) {
+        struct nk_vec2 window_size = style->window.min_size;
+        int left_mouse_down = in->mouse.buttons[NK_BUTTON_LEFT].down;
+        int left_mouse_click_in_scaler = nk_input_has_mouse_click_down_in_rect(in,
+                NK_BUTTON_LEFT, scaler, nk_true);
+
+        if (left_mouse_down && left_mouse_click_in_scaler) {
+            float delta_x = in->mouse.delta.x;
+            if (layout->flags & NK_WINDOW_SCALE_LEFT) {
+                delta_x = -delta_x;
+                window->bounds.x += in->mouse.delta.x;
+            }
+            /* dragging in x-direction  */
+            if (window->bounds.w + delta_x >= window_size.x) {
+                if ((delta_x < 0) || (delta_x > 0 && in->mouse.pos.x >= scaler.x)) {
+                    window->bounds.w = window->bounds.w + delta_x;
+                    scaler.x += in->mouse.delta.x;
+                }
+            }
+            /* dragging in y-direction (only possible if static window) */
+            if (!(layout->flags & NK_WINDOW_DYNAMIC)) {
+                if (window_size.y < window->bounds.h + in->mouse.delta.y) {
+                    if ((in->mouse.delta.y < 0) || (in->mouse.delta.y > 0 && in->mouse.pos.y >= scaler.y)) {
+                        window->bounds.h = window->bounds.h + in->mouse.delta.y;
+                        scaler.y += in->mouse.delta.y;
+                    }
+                }
+            }
+            ctx->style.cursor_active = ctx->style.cursors[NK_CURSOR_RESIZE_TOP_RIGHT_DOWN_LEFT];
+            in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.x = scaler.x + scaler.w/2.0f;
+            in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.y = scaler.y + scaler.h/2.0f;
+        }
+    }
 }
 NK_LIB void
 nk_panel_end(struct nk_context *ctx)
@@ -24182,9 +28130,6 @@ nk_panel_end(struct nk_context *ctx)
     struct nk_panel *layout;
     const struct nk_style *style;
     struct nk_command_buffer *out;
-
-    struct nk_vec2 scrollbar_size;
-    struct nk_vec2 panel_padding;
 
     NK_ASSERT(ctx);
     NK_ASSERT(ctx->current);
@@ -24200,52 +28145,13 @@ nk_panel_end(struct nk_context *ctx)
     if (!nk_panel_is_sub(layout->type))
         nk_push_scissor(out, nk_null_rect);
 
-    /* cache configuration data */
-    scrollbar_size = style->window.scrollbar_size;
-    panel_padding = nk_panel_get_padding(style, layout->type);
-
     /* update the current cursor Y-position to point over the last added widget */
     layout->at_y += layout->row.height;
 
     /* dynamic panels */
     if (layout->flags & NK_WINDOW_DYNAMIC && !(layout->flags & NK_WINDOW_MINIMIZED))
     {
-        /* update panel height to fit dynamic growth */
-        struct nk_rect empty_space;
-        if (layout->at_y < (layout->bounds.y + layout->bounds.h))
-            layout->bounds.h = layout->at_y - layout->bounds.y;
-
-        /* fill top empty space */
-        empty_space.x = window->bounds.x;
-        empty_space.y = layout->bounds.y;
-        empty_space.h = panel_padding.y;
-        empty_space.w = window->bounds.w;
-        nk_fill_rect(out, empty_space, 0, style->window.background);
-
-        /* fill left empty space */
-        empty_space.x = window->bounds.x;
-        empty_space.y = layout->bounds.y;
-        empty_space.w = panel_padding.x + layout->border;
-        empty_space.h = layout->bounds.h;
-        nk_fill_rect(out, empty_space, 0, style->window.background);
-
-        /* fill right empty space */
-        empty_space.x = layout->bounds.x + layout->bounds.w;
-        empty_space.y = layout->bounds.y;
-        empty_space.w = panel_padding.x + layout->border;
-        empty_space.h = layout->bounds.h;
-        if (*layout->offset_y == 0 && !(layout->flags & NK_WINDOW_NO_SCROLLBAR))
-            empty_space.w += scrollbar_size.x;
-        nk_fill_rect(out, empty_space, 0, style->window.background);
-
-        /* fill bottom empty space */
-        if (layout->footer_height > 0) {
-            empty_space.x = window->bounds.x;
-            empty_space.y = layout->bounds.y + layout->bounds.h;
-            empty_space.w = window->bounds.w;
-            empty_space.h = layout->footer_height;
-            nk_fill_rect(out, empty_space, 0, style->window.background);
-        }
+        nk_panel_fit(ctx, window);
     }
 
     /* scrollbars */
@@ -24253,86 +28159,7 @@ nk_panel_end(struct nk_context *ctx)
         !(layout->flags & NK_WINDOW_MINIMIZED) &&
         window->scrollbar_hiding_timer < NK_SCROLLBAR_HIDING_TIMEOUT)
     {
-        struct nk_rect scroll;
-        int scroll_has_scrolling;
-        float scroll_target;
-        float scroll_offset;
-        float scroll_step;
-        float scroll_inc;
-
-        /* mouse wheel scrolling */
-        if (nk_panel_is_sub(layout->type))
-        {
-            /* sub-window mouse wheel scrolling */
-            struct nk_window *root_window = window;
-            struct nk_panel *root_panel = window->layout;
-            while (root_panel->parent)
-                root_panel = root_panel->parent;
-            while (root_window->parent)
-                root_window = root_window->parent;
-
-            /* only allow scrolling if parent window is active */
-            scroll_has_scrolling = nk_false;
-            if ((root_window == ctx->active) && layout->has_scrolling) {
-                /* and panel is being hovered and inside clip rect*/
-                if (nk_input_is_mouse_hovering_rect(in, layout->bounds) &&
-                    NK_INTERSECT(layout->bounds.x, layout->bounds.y, layout->bounds.w, layout->bounds.h,
-                        root_panel->clip.x, root_panel->clip.y, root_panel->clip.w, root_panel->clip.h))
-                {
-                    /* deactivate all parent scrolling */
-                    root_panel = window->layout;
-                    while (root_panel->parent) {
-                        root_panel->has_scrolling = nk_false;
-                        root_panel = root_panel->parent;
-                    }
-                    root_panel->has_scrolling = nk_false;
-                    scroll_has_scrolling = nk_true;
-                }
-            }
-        } else {
-            /* window mouse wheel scrolling */
-            scroll_has_scrolling = (window == ctx->active) && layout->has_scrolling;
-            if (in && (in->mouse.scroll_delta.y > 0 || in->mouse.scroll_delta.x > 0) && scroll_has_scrolling)
-                window->scrolled = nk_true;
-            else window->scrolled = nk_false;
-        }
-
-        {
-            /* vertical scrollbar */
-            nk_flags state = 0;
-            scroll.x = layout->bounds.x + layout->bounds.w + panel_padding.x;
-            scroll.y = layout->bounds.y;
-            scroll.w = scrollbar_size.x;
-            scroll.h = layout->bounds.h;
-
-            scroll_offset = (float)*layout->offset_y;
-            scroll_step = scroll.h * 0.10f;
-            scroll_inc = scroll.h * 0.01f;
-            scroll_target = (float)(int)(layout->at_y - scroll.y);
-            scroll_offset = nk_do_scrollbarv(&state, out, scroll, scroll_has_scrolling,
-                scroll_offset, scroll_target, scroll_step, scroll_inc,
-                &ctx->style.scrollv, in, style->font);
-            *layout->offset_y = (nk_uint)scroll_offset;
-            if (in && scroll_has_scrolling)
-                in->mouse.scroll_delta.y = 0;
-        }
-        {
-            /* horizontal scrollbar */
-            nk_flags state = 0;
-            scroll.x = layout->bounds.x;
-            scroll.y = layout->bounds.y + layout->bounds.h;
-            scroll.w = layout->bounds.w;
-            scroll.h = scrollbar_size.y;
-
-            scroll_offset = (float)*layout->offset_x;
-            scroll_target = (float)(int)(layout->max_x - scroll.x);
-            scroll_step = layout->max_x * 0.05f;
-            scroll_inc = layout->max_x * 0.005f;
-            scroll_offset = nk_do_scrollbarh(&state, out, scroll, scroll_has_scrolling,
-                scroll_offset, scroll_target, scroll_step, scroll_inc,
-                &ctx->style.scrollh, in, style->font);
-            *layout->offset_x = (nk_uint)scroll_offset;
-        }
+        nk_panel_scrollbars(ctx, window, in);
     }
 
     /* hide scroll if no user input */
@@ -24362,71 +28189,7 @@ nk_panel_end(struct nk_context *ctx)
     /* scaler */
     if ((layout->flags & NK_WINDOW_SCALABLE) && in && !(layout->flags & NK_WINDOW_MINIMIZED))
     {
-        /* calculate scaler bounds */
-        struct nk_rect scaler;
-        scaler.w = scrollbar_size.x;
-        scaler.h = scrollbar_size.y;
-        scaler.y = layout->bounds.y + layout->bounds.h;
-        if (layout->flags & NK_WINDOW_SCALE_LEFT)
-            scaler.x = layout->bounds.x - panel_padding.x * 0.5f;
-        else scaler.x = layout->bounds.x + layout->bounds.w + panel_padding.x;
-        if (layout->flags & NK_WINDOW_NO_SCROLLBAR)
-            scaler.x -= scaler.w;
-
-        /* draw scaler */
-        {const struct nk_style_item *item = &style->window.scaler;
-        if (item->type == NK_STYLE_ITEM_IMAGE)
-            nk_draw_image(out, scaler, &item->data.image, nk_white);
-        else {
-            /* a grip: slanted lines, the longer the farther from the corner */
-            const nk_bool left = (layout->flags & NK_WINDOW_SCALE_LEFT) != 0;
-            const float size = NK_MIN(scaler.w, scaler.h);
-            const float corner = left ? scaler.x : scaler.x + scaler.w;
-            const float bottom = scaler.y + scaler.h;
-            int i;
-            for (i = 1; i <= 2; ++i) {
-                const float near_to = size * 0.2f;
-                const float far_from = near_to + size * 0.35f * (float)i;
-                nk_soft_line(out, corner + (left ? near_to : -near_to),
-                    bottom - far_from, corner + (left ? far_from : -far_from),
-                    bottom - near_to, NK_MAX(size / 10, 1.5f), item->data.color);
-            }
-        }}
-
-        /* do window scaling */
-        if (!(window->flags & NK_WINDOW_ROM)) {
-            struct nk_vec2 window_size = style->window.min_size;
-            int left_mouse_down = in->mouse.buttons[NK_BUTTON_LEFT].down;
-            int left_mouse_click_in_scaler = nk_input_has_mouse_click_down_in_rect(in,
-                    NK_BUTTON_LEFT, scaler, nk_true);
-
-            if (left_mouse_down && left_mouse_click_in_scaler) {
-                float delta_x = in->mouse.delta.x;
-                if (layout->flags & NK_WINDOW_SCALE_LEFT) {
-                    delta_x = -delta_x;
-                    window->bounds.x += in->mouse.delta.x;
-                }
-                /* dragging in x-direction  */
-                if (window->bounds.w + delta_x >= window_size.x) {
-                    if ((delta_x < 0) || (delta_x > 0 && in->mouse.pos.x >= scaler.x)) {
-                        window->bounds.w = window->bounds.w + delta_x;
-                        scaler.x += in->mouse.delta.x;
-                    }
-                }
-                /* dragging in y-direction (only possible if static window) */
-                if (!(layout->flags & NK_WINDOW_DYNAMIC)) {
-                    if (window_size.y < window->bounds.h + in->mouse.delta.y) {
-                        if ((in->mouse.delta.y < 0) || (in->mouse.delta.y > 0 && in->mouse.pos.y >= scaler.y)) {
-                            window->bounds.h = window->bounds.h + in->mouse.delta.y;
-                            scaler.y += in->mouse.delta.y;
-                        }
-                    }
-                }
-                ctx->style.cursor_active = ctx->style.cursors[NK_CURSOR_RESIZE_TOP_RIGHT_DOWN_LEFT];
-                in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.x = scaler.x + scaler.w/2.0f;
-                in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.y = scaler.y + scaler.h/2.0f;
-            }
-        }
+        nk_panel_scale(ctx, window, in);
     }
     nk_panel_focus_header(ctx, window);
     nk_focus_end(ctx, window);
@@ -24596,6 +28359,18 @@ nk_remove_window(struct nk_context *ctx, struct nk_window *win)
     win->prev = 0;
     ctx->count--;
 }
+/* Popups lie above all windows. This goes by the start of the frame: a chosen item
+ * closes its list before the window behind it is built, and that window must not get
+ * the same click. */
+NK_LIB nk_bool
+nk_is_behind_popup(const struct nk_context *ctx, const struct nk_window *win)
+{
+    const struct nk_window *iter;
+    for (iter = ctx->begin; iter; iter = iter->next)
+        if (iter != win && iter->surface == win->surface && iter->popup.under_mouse)
+            return nk_true;
+    return nk_false;
+}
 /* Windows on another surface do not cover this one. */
 NK_INTERN struct nk_window*
 nk_next_on_surface(const struct nk_window *win)
@@ -24657,7 +28432,7 @@ nk_begin_titled(struct nk_context *ctx, const char *name, const char *title,
             ctx->active = win;
     } else {
         /* update window */
-        win->flags &= ~(nk_flags)(NK_WINDOW_PRIVATE-1);
+        win->flags &= ~((nk_flags)(NK_WINDOW_PRIVATE-1) | NK_WINDOW_NO_CANCEL);
         win->flags |= flags;
         if (!(win->flags & (NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE)))
             win->bounds = bounds;
@@ -24686,8 +28461,9 @@ nk_begin_titled(struct nk_context *ctx, const char *name, const char *title,
         !(win->flags & NK_WINDOW_DOCKED))
     {
         int inpanel, ishovered;
-        /* another surface lies between this window and the mouse */
-        const nk_bool covered = win->surface != ctx->mouse_surface;
+        /* another surface or a popup lies between this window and the mouse */
+        const nk_bool covered = win->surface != ctx->mouse_surface ||
+            nk_is_behind_popup(ctx, win);
         struct nk_window *iter = win;
         float h = ctx->style.font->height + 2.0f * style->window.header.padding.y +
             (2.0f * style->window.header.label_padding.y);
@@ -24696,10 +28472,10 @@ nk_begin_titled(struct nk_context *ctx, const char *name, const char *title,
 
         /* activate window if hovered and no other window is overlapping this window */
         inpanel = nk_input_is_mouse_click_down_in_rect(&ctx->input, NK_BUTTON_LEFT, win_bounds, nk_true);
-        inpanel = inpanel && !covered;
         ishovered = nk_input_is_mouse_hovering_rect(&ctx->input, win_bounds);
-        if (covered && ishovered && !(win->flags & NK_WINDOW_ROM))
+        if (covered && (ishovered || inpanel) && !(win->flags & NK_WINDOW_ROM))
             win->flags |= NK_WINDOW_ROM|NK_WINDOW_REMOVE_ROM; /* in this frame */
+        inpanel = inpanel && !covered;
         ishovered = ishovered && !covered;
         /* a mouse that only lies there takes nothing away from the keyboard */
         if (ctx->focus.shown && !nk_input_is_mouse_moved(&ctx->input))
@@ -24923,6 +28699,25 @@ nk_window_is_hovered(const struct nk_context *ctx)
         }
         return nk_input_is_mouse_hovering_rect(&ctx->input, actual_bounds);
     }
+}
+/* Whether this window had a list, menu or popup in the last frame. */
+NK_LIB nk_bool
+nk_popup_is_open(const struct nk_context *ctx, const struct nk_window *win)
+{
+    const struct nk_popup_state *popup = &win->popup;
+    return popup->win && popup->active && popup->type != NK_PANEL_TOOLTIP &&
+        popup->win->seq + 1 >= ctx->seq && !(win->flags & NK_WINDOW_HIDDEN);
+}
+/* Whether the mouse lies in it, as it was drawn. */
+NK_LIB nk_bool
+nk_popup_is_under_mouse(const struct nk_context *ctx, const struct nk_window *win)
+{
+    const struct nk_popup_state *popup = &win->popup;
+    struct nk_rect bounds;
+    if (!nk_popup_is_open(ctx, win)) return nk_false;
+    bounds = popup->win->bounds;
+    bounds.h = popup->drawn_h;
+    return nk_input_is_mouse_hovering_rect(&ctx->input, bounds);
 }
 NK_LIB nk_bool
 nk_window_is_under_mouse(const struct nk_context *ctx, const struct nk_window *win)
@@ -26162,6 +29957,7 @@ nk_menu_end(struct nk_context *ctx)
  *
  *                          LAYOUT
  *
+ * The row that is filled at the moment and the place of the next element in it.
  * ===============================================================*/
 NK_API void
 nk_layout_set_min_row_height(struct nk_context *ctx, float height)
@@ -26196,6 +29992,23 @@ nk_layout_reset_min_row_height(struct nk_context *ctx)
     layout->row.min_height = ctx->style.font->height;
     layout->row.min_height += ctx->style.text.padding.y*2;
     layout->row.min_height += ctx->style.window.min_row_height_padding*2;
+}
+NK_API float
+nk_layout_free_height(const struct nk_context *ctx, int rows, float height)
+{
+    const struct nk_panel *layout;
+    float space, rest;
+    NK_ASSERT(ctx);
+    NK_ASSERT(ctx->current);
+    NK_ASSERT(ctx->current->layout);
+    if (!ctx || !ctx->current || !ctx->current->layout) return 0;
+
+    layout = ctx->current->layout;
+    space = ctx->style.window.spacing.y; /* each row has it under it */
+    if (height <= 0) height = layout->row.min_height;
+    rest = layout->bounds.y + layout->bounds.h - (layout->at_y + layout->row.height);
+    rest -= space + (float)NK_MAX(rows, 0) * (height + space);
+    return NK_MAX(rest, 0);
 }
 NK_LIB float
 nk_layout_row_calculate_usable_space(const struct nk_style *style, enum nk_panel_type type,
@@ -26267,6 +30080,218 @@ nk_panel_layout(const struct nk_context *ctx, struct nk_window *win,
         nk_fill_rect(out, background, 0, color);
     }
 }
+NK_LIB void
+nk_panel_alloc_row(const struct nk_context *ctx, struct nk_window *win)
+{
+    struct nk_panel *layout = win->layout;
+    struct nk_vec2 spacing = ctx->style.window.spacing;
+    const float row_height = layout->row.height - spacing.y;
+    nk_panel_layout(ctx, win, row_height, layout->row.columns);
+}
+NK_LIB void
+nk_layout_widget_space(struct nk_rect *bounds, const struct nk_context *ctx,
+    struct nk_window *win, int modify)
+{
+    struct nk_panel *layout;
+    const struct nk_style *style;
+
+    struct nk_vec2 spacing;
+
+    float item_offset = 0;
+    float item_width = 0;
+    float item_spacing = 0;
+    float panel_space = 0;
+
+    NK_ASSERT(ctx);
+    NK_ASSERT(ctx->current);
+    NK_ASSERT(ctx->current->layout);
+    if (!ctx || !ctx->current || !ctx->current->layout)
+        return;
+
+    win = ctx->current;
+    layout = win->layout;
+    style = &ctx->style;
+    NK_ASSERT(bounds);
+
+    spacing = style->window.spacing;
+    panel_space = nk_layout_row_calculate_usable_space(&ctx->style, layout->type,
+                                            layout->bounds.w, layout->row.columns);
+
+    #define NK_FRAC(x) (x - (float)(int)nk_roundf(x)) /* will be used to remove fookin gaps */
+    /* calculate the width of one item inside the current layout space */
+    switch (layout->row.type) {
+    case NK_LAYOUT_DYNAMIC_FIXED: {
+        /* scaling fixed size widgets item width */
+        float w = NK_MAX(1.0f,panel_space) / (float)layout->row.columns;
+        item_offset = (float)layout->row.index * w;
+        item_width = w + NK_FRAC(item_offset);
+        item_spacing = (float)layout->row.index * spacing.x;
+    } break;
+    case NK_LAYOUT_DYNAMIC_ROW: {
+        /* scaling single ratio widget width */
+        float w = layout->row.item_width * panel_space;
+        item_offset = layout->row.item_offset;
+        item_width = w + NK_FRAC(item_offset);
+        item_spacing = 0;
+
+        if (modify) {
+            layout->row.item_offset += w + spacing.x;
+            layout->row.filled += layout->row.item_width;
+            layout->row.index = 0;
+        }
+    } break;
+    case NK_LAYOUT_DYNAMIC_FREE: {
+        /* panel width depended free widget placing */
+        bounds->x = layout->at_x + (layout->bounds.w * layout->row.item.x);
+        bounds->x -= (float)*layout->offset_x;
+        bounds->y = layout->at_y + (layout->row.height * layout->row.item.y);
+        bounds->y -= (float)*layout->offset_y;
+        bounds->w = layout->bounds.w  * layout->row.item.w + NK_FRAC(bounds->x);
+        bounds->h = layout->row.height * layout->row.item.h + NK_FRAC(bounds->y);
+        return;
+    }
+    case NK_LAYOUT_DYNAMIC: {
+        /* scaling arrays of panel width ratios for every widget */
+        float ratio, w;
+        NK_ASSERT(layout->row.ratio);
+        ratio = (layout->row.ratio[layout->row.index] < 0) ?
+            layout->row.item_width : layout->row.ratio[layout->row.index];
+
+        w = (ratio * panel_space);
+        item_spacing = (float)layout->row.index * spacing.x;
+        item_offset = layout->row.item_offset;
+        item_width = w + NK_FRAC(item_offset);
+
+        if (modify) {
+            layout->row.item_offset += w;
+            layout->row.filled += ratio;
+        }
+    } break;
+    case NK_LAYOUT_STATIC_FIXED: {
+        /* non-scaling fixed widgets item width */
+        item_width = layout->row.item_width;
+        item_offset = (float)layout->row.index * item_width;
+        item_spacing = (float)layout->row.index * spacing.x;
+    } break;
+    case NK_LAYOUT_STATIC_ROW: {
+        /* scaling single ratio widget width */
+        item_width = layout->row.item_width;
+        item_offset = layout->row.item_offset;
+        item_spacing = (float)layout->row.index * spacing.x;
+        if (modify) layout->row.item_offset += item_width;
+    } break;
+    case NK_LAYOUT_STATIC_FREE: {
+        /* free widget placing */
+        bounds->x = layout->at_x + layout->row.item.x;
+        bounds->w = layout->row.item.w;
+        if (((bounds->x + bounds->w) > layout->max_x) && modify)
+            layout->max_x = (bounds->x + bounds->w);
+        bounds->x -= (float)*layout->offset_x;
+        bounds->y = layout->at_y + layout->row.item.y;
+        bounds->y -= (float)*layout->offset_y;
+        bounds->h = layout->row.item.h;
+        return;
+    }
+    case NK_LAYOUT_STATIC: {
+        /* non-scaling array of panel pixel width for every widget */
+        item_spacing = (float)layout->row.index * spacing.x;
+        item_width = layout->row.ratio[layout->row.index];
+        item_offset = layout->row.item_offset;
+        if (modify) layout->row.item_offset += item_width;
+    } break;
+    case NK_LAYOUT_TEMPLATE: {
+        /* stretchy row layout with combined dynamic/static widget width*/
+        float w;
+        NK_ASSERT(layout->row.index < layout->row.columns);
+        NK_ASSERT(layout->row.index < NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS);
+        w = layout->row.templates[layout->row.index];
+        item_offset = layout->row.item_offset;
+        item_width = w + NK_FRAC(item_offset);
+        item_spacing = (float)layout->row.index * spacing.x;
+        if (modify) layout->row.item_offset += w;
+    } break;
+    #undef NK_FRAC
+    default: NK_ASSERT(0); break;
+    };
+
+    /* set the bounds of the newly allocated widget */
+    bounds->w = item_width;
+    bounds->h = layout->row.height - spacing.y;
+    bounds->y = layout->at_y - (float)*layout->offset_y;
+    bounds->x = layout->at_x + item_offset + item_spacing;
+    if (((bounds->x + bounds->w) > layout->max_x) && modify)
+        layout->max_x = bounds->x + bounds->w;
+    bounds->x -= (float)*layout->offset_x;
+}
+NK_LIB void
+nk_panel_alloc_space(struct nk_rect *bounds, const struct nk_context *ctx)
+{
+    struct nk_window *win;
+    struct nk_panel *layout;
+
+    NK_ASSERT(ctx);
+    NK_ASSERT(ctx->current);
+    NK_ASSERT(ctx->current->layout);
+    if (!ctx || !ctx->current || !ctx->current->layout)
+        return;
+
+    /* check if the end of the row has been hit and begin new row if so */
+    win = ctx->current;
+    layout = win->layout;
+    if (layout->row.index >= layout->row.columns)
+        nk_panel_alloc_row(ctx, win);
+
+    /* calculate widget position and size */
+    nk_layout_widget_space(bounds, ctx, win, nk_true);
+    layout->row.index++;
+    layout->item = *bounds;
+    layout->item_disabled = win->widgets_disabled;
+}
+NK_LIB void
+nk_layout_peek(struct nk_rect *bounds, const struct nk_context *ctx)
+{
+    float y;
+    int index;
+    struct nk_window *win;
+    struct nk_panel *layout;
+
+    NK_ASSERT(ctx);
+    NK_ASSERT(ctx->current);
+    NK_ASSERT(ctx->current->layout);
+    if (!ctx || !ctx->current || !ctx->current->layout) {
+        *bounds = nk_rect(0,0,0,0);
+        return;
+    }
+
+    win = ctx->current;
+    layout = win->layout;
+    y = layout->at_y;
+    index = layout->row.index;
+    if (layout->row.index >= layout->row.columns) {
+        layout->at_y += layout->row.height;
+        layout->row.index = 0;
+    }
+    nk_layout_widget_space(bounds, ctx, win, nk_false);
+    if (!layout->row.index) {
+        bounds->x -= layout->row.item_offset;
+    }
+    layout->at_y = y;
+    layout->row.index = index;
+}
+NK_API void
+nk_spacer(struct nk_context *ctx )
+{
+    struct nk_rect dummy_rect = { 0, 0, 0, 0 };
+    nk_panel_alloc_space( &dummy_rect, ctx );
+}
+
+
+/* ===============================================================
+ *
+ *                          ROWS
+ *
+ * Columns of the same width, of any width, and templates.
+ * ===============================================================*/
 NK_LIB void
 nk_row_layout(struct nk_context *ctx, enum nk_layout_format fmt,
     float height, int cols, int width)
@@ -26559,6 +30584,14 @@ nk_layout_row_template_end(struct nk_context *ctx)
         }
     }
 }
+
+
+/* ===============================================================
+ *
+ *                          FREE PLACING
+ *
+ * Elements at any place inside of a space.
+ * ===============================================================*/
 NK_API void
 nk_layout_space_begin(struct nk_context *ctx, enum nk_layout_format fmt,
     float height, int widget_count)
@@ -26721,208 +30754,6 @@ nk_layout_space_rect_to_local(const struct nk_context *ctx, struct nk_rect ret)
     ret.x += -layout->at_x + (float)*layout->offset_x;
     ret.y += -layout->at_y + (float)*layout->offset_y;
     return ret;
-}
-NK_LIB void
-nk_panel_alloc_row(const struct nk_context *ctx, struct nk_window *win)
-{
-    struct nk_panel *layout = win->layout;
-    struct nk_vec2 spacing = ctx->style.window.spacing;
-    const float row_height = layout->row.height - spacing.y;
-    nk_panel_layout(ctx, win, row_height, layout->row.columns);
-}
-NK_LIB void
-nk_layout_widget_space(struct nk_rect *bounds, const struct nk_context *ctx,
-    struct nk_window *win, int modify)
-{
-    struct nk_panel *layout;
-    const struct nk_style *style;
-
-    struct nk_vec2 spacing;
-
-    float item_offset = 0;
-    float item_width = 0;
-    float item_spacing = 0;
-    float panel_space = 0;
-
-    NK_ASSERT(ctx);
-    NK_ASSERT(ctx->current);
-    NK_ASSERT(ctx->current->layout);
-    if (!ctx || !ctx->current || !ctx->current->layout)
-        return;
-
-    win = ctx->current;
-    layout = win->layout;
-    style = &ctx->style;
-    NK_ASSERT(bounds);
-
-    spacing = style->window.spacing;
-    panel_space = nk_layout_row_calculate_usable_space(&ctx->style, layout->type,
-                                            layout->bounds.w, layout->row.columns);
-
-    #define NK_FRAC(x) (x - (float)(int)nk_roundf(x)) /* will be used to remove fookin gaps */
-    /* calculate the width of one item inside the current layout space */
-    switch (layout->row.type) {
-    case NK_LAYOUT_DYNAMIC_FIXED: {
-        /* scaling fixed size widgets item width */
-        float w = NK_MAX(1.0f,panel_space) / (float)layout->row.columns;
-        item_offset = (float)layout->row.index * w;
-        item_width = w + NK_FRAC(item_offset);
-        item_spacing = (float)layout->row.index * spacing.x;
-    } break;
-    case NK_LAYOUT_DYNAMIC_ROW: {
-        /* scaling single ratio widget width */
-        float w = layout->row.item_width * panel_space;
-        item_offset = layout->row.item_offset;
-        item_width = w + NK_FRAC(item_offset);
-        item_spacing = 0;
-
-        if (modify) {
-            layout->row.item_offset += w + spacing.x;
-            layout->row.filled += layout->row.item_width;
-            layout->row.index = 0;
-        }
-    } break;
-    case NK_LAYOUT_DYNAMIC_FREE: {
-        /* panel width depended free widget placing */
-        bounds->x = layout->at_x + (layout->bounds.w * layout->row.item.x);
-        bounds->x -= (float)*layout->offset_x;
-        bounds->y = layout->at_y + (layout->row.height * layout->row.item.y);
-        bounds->y -= (float)*layout->offset_y;
-        bounds->w = layout->bounds.w  * layout->row.item.w + NK_FRAC(bounds->x);
-        bounds->h = layout->row.height * layout->row.item.h + NK_FRAC(bounds->y);
-        return;
-    }
-    case NK_LAYOUT_DYNAMIC: {
-        /* scaling arrays of panel width ratios for every widget */
-        float ratio, w;
-        NK_ASSERT(layout->row.ratio);
-        ratio = (layout->row.ratio[layout->row.index] < 0) ?
-            layout->row.item_width : layout->row.ratio[layout->row.index];
-
-        w = (ratio * panel_space);
-        item_spacing = (float)layout->row.index * spacing.x;
-        item_offset = layout->row.item_offset;
-        item_width = w + NK_FRAC(item_offset);
-
-        if (modify) {
-            layout->row.item_offset += w;
-            layout->row.filled += ratio;
-        }
-    } break;
-    case NK_LAYOUT_STATIC_FIXED: {
-        /* non-scaling fixed widgets item width */
-        item_width = layout->row.item_width;
-        item_offset = (float)layout->row.index * item_width;
-        item_spacing = (float)layout->row.index * spacing.x;
-    } break;
-    case NK_LAYOUT_STATIC_ROW: {
-        /* scaling single ratio widget width */
-        item_width = layout->row.item_width;
-        item_offset = layout->row.item_offset;
-        item_spacing = (float)layout->row.index * spacing.x;
-        if (modify) layout->row.item_offset += item_width;
-    } break;
-    case NK_LAYOUT_STATIC_FREE: {
-        /* free widget placing */
-        bounds->x = layout->at_x + layout->row.item.x;
-        bounds->w = layout->row.item.w;
-        if (((bounds->x + bounds->w) > layout->max_x) && modify)
-            layout->max_x = (bounds->x + bounds->w);
-        bounds->x -= (float)*layout->offset_x;
-        bounds->y = layout->at_y + layout->row.item.y;
-        bounds->y -= (float)*layout->offset_y;
-        bounds->h = layout->row.item.h;
-        return;
-    }
-    case NK_LAYOUT_STATIC: {
-        /* non-scaling array of panel pixel width for every widget */
-        item_spacing = (float)layout->row.index * spacing.x;
-        item_width = layout->row.ratio[layout->row.index];
-        item_offset = layout->row.item_offset;
-        if (modify) layout->row.item_offset += item_width;
-    } break;
-    case NK_LAYOUT_TEMPLATE: {
-        /* stretchy row layout with combined dynamic/static widget width*/
-        float w;
-        NK_ASSERT(layout->row.index < layout->row.columns);
-        NK_ASSERT(layout->row.index < NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS);
-        w = layout->row.templates[layout->row.index];
-        item_offset = layout->row.item_offset;
-        item_width = w + NK_FRAC(item_offset);
-        item_spacing = (float)layout->row.index * spacing.x;
-        if (modify) layout->row.item_offset += w;
-    } break;
-    #undef NK_FRAC
-    default: NK_ASSERT(0); break;
-    };
-
-    /* set the bounds of the newly allocated widget */
-    bounds->w = item_width;
-    bounds->h = layout->row.height - spacing.y;
-    bounds->y = layout->at_y - (float)*layout->offset_y;
-    bounds->x = layout->at_x + item_offset + item_spacing;
-    if (((bounds->x + bounds->w) > layout->max_x) && modify)
-        layout->max_x = bounds->x + bounds->w;
-    bounds->x -= (float)*layout->offset_x;
-}
-NK_LIB void
-nk_panel_alloc_space(struct nk_rect *bounds, const struct nk_context *ctx)
-{
-    struct nk_window *win;
-    struct nk_panel *layout;
-
-    NK_ASSERT(ctx);
-    NK_ASSERT(ctx->current);
-    NK_ASSERT(ctx->current->layout);
-    if (!ctx || !ctx->current || !ctx->current->layout)
-        return;
-
-    /* check if the end of the row has been hit and begin new row if so */
-    win = ctx->current;
-    layout = win->layout;
-    if (layout->row.index >= layout->row.columns)
-        nk_panel_alloc_row(ctx, win);
-
-    /* calculate widget position and size */
-    nk_layout_widget_space(bounds, ctx, win, nk_true);
-    layout->row.index++;
-}
-NK_LIB void
-nk_layout_peek(struct nk_rect *bounds, const struct nk_context *ctx)
-{
-    float y;
-    int index;
-    struct nk_window *win;
-    struct nk_panel *layout;
-
-    NK_ASSERT(ctx);
-    NK_ASSERT(ctx->current);
-    NK_ASSERT(ctx->current->layout);
-    if (!ctx || !ctx->current || !ctx->current->layout) {
-        *bounds = nk_rect(0,0,0,0);
-        return;
-    }
-
-    win = ctx->current;
-    layout = win->layout;
-    y = layout->at_y;
-    index = layout->row.index;
-    if (layout->row.index >= layout->row.columns) {
-        layout->at_y += layout->row.height;
-        layout->row.index = 0;
-    }
-    nk_layout_widget_space(bounds, ctx, win, nk_false);
-    if (!layout->row.index) {
-        bounds->x -= layout->row.item_offset;
-    }
-    layout->at_y = y;
-    layout->row.index = index;
-}
-NK_API void
-nk_spacer(struct nk_context *ctx )
-{
-    struct nk_rect dummy_rect = { 0, 0, 0, 0 };
-    nk_panel_alloc_space( &dummy_rect, ctx );
 }
 
 
@@ -27783,6 +31614,75 @@ nk_widget_has_mouse_click_down(const struct nk_context *ctx, enum nk_buttons btn
         return 0;
     return nk_input_has_mouse_click_down_in_rect(&ctx->input, btn, bounds, down);
 }
+NK_API nk_bool
+nk_widget_edit_finished(const struct nk_context *ctx)
+{
+    NK_ASSERT(ctx);
+    return ctx ? ctx->edit_finished : nk_false;
+}
+/* The visible part of the last element, if the mouse can reach it. */
+NK_INTERN nk_bool
+nk_item_takes_mouse(const struct nk_context *ctx, struct nk_rect *visible)
+{
+    const struct nk_window *win;
+    const struct nk_panel *layout;
+    NK_ASSERT(ctx);
+    if (!ctx || !ctx->current || !ctx->current->layout) return nk_false;
+    win = ctx->current;
+    layout = win->layout;
+    if (layout->item_disabled || win->popup.open || (layout->flags & NK_WINDOW_ROM))
+        return nk_false;
+    nk_unify(visible, &layout->clip, layout->item.x, layout->item.y,
+        layout->item.x + layout->item.w, layout->item.y + layout->item.h);
+    return visible->w > 0 && visible->h > 0;
+}
+NK_API nk_bool
+nk_item_is_hovered(const struct nk_context *ctx)
+{
+    struct nk_rect visible;
+    return nk_item_takes_mouse(ctx, &visible) &&
+        nk_input_is_mouse_hovering_rect(&ctx->input, visible);
+}
+NK_API nk_bool
+nk_item_is_pressed(const struct nk_context *ctx, enum nk_buttons button)
+{
+    struct nk_rect visible;
+    return nk_item_takes_mouse(ctx, &visible) &&
+        nk_input_has_mouse_click_down_in_rect(&ctx->input, button, visible, nk_true);
+}
+NK_API nk_bool
+nk_item_is_changed(const struct nk_context *ctx)
+{
+    NK_ASSERT(ctx);
+    return ctx ? ctx->item_changed : nk_false;
+}
+/* Every element with a value calls this once per frame, also while it is scrolled away.
+ * As long as the change goes on it is remembered, in the end it is told once. */
+NK_LIB void
+nk_edit_watch(struct nk_context *ctx, nk_bool changed, nk_bool goes_on)
+{
+    struct nk_item *edited = ctx->current->edited;
+    struct nk_item *mine = ctx->item_edited;
+    ctx->item_changed = changed;
+    if (!goes_on) {
+        ctx->edit_finished = changed || mine;
+        if (mine) mine->id = 0;
+        ctx->item_edited = 0;
+    } else if (changed && !mine) {
+        mine = &edited[edited[0].id && !edited[1].id];
+        nk_item_pick(mine, ctx->item_id, mine->count - 1, ctx->item_named);
+        ctx->item_edited = mine;
+    }
+}
+/* For values that are dragged: it goes on until the button goes up. A slider moves the
+ * place of the click along, up to its edge. */
+NK_LIB void
+nk_edit_watch_mouse(struct nk_context *ctx, nk_bool changed, struct nk_rect bounds)
+{
+    const nk_bool down = ctx->input.mouse.buttons[NK_BUTTON_LEFT].down;
+    nk_edit_watch(ctx, changed, down && (ctx->item_edited || nk_input_has_mouse_click_in_rect(
+        &ctx->input, NK_BUTTON_LEFT, nk_shrink_rect(bounds, -1))));
+}
 NK_API enum nk_widget_layout_states
 nk_widget(struct nk_rect *bounds, const struct nk_context *ctx)
 {
@@ -28090,18 +31990,35 @@ nk_widget_text(struct nk_command_buffer *o, struct nk_rect b,
 
     nk_draw_text(o, label, (const char*)string, len, f, t->background, t->text);
 }
+/* How many bytes go into a line. It ends behind a space, the space itself may stick
+ * out; a word that is longer than a line is divided. */
+NK_INTERN int
+nk_text_line(const struct nk_user_font *f, const char *text, int len, float width)
+{
+    int used = 0, words = 0;
+    while (used < len) {
+        nk_rune letter = 0;
+        const int bytes = nk_utf_decode(text + used, &letter, len - used);
+        const int end = used + bytes;
+        if (!bytes) break;
+        if (f->width(f->userdata, f->height, text, end) > width) {
+            if (letter == ' ') return end;
+            if (words) return words;
+            return used ? used : end;
+        }
+        used = end;
+        if (letter == ' ') words = used;
+    }
+    return used;
+}
 NK_LIB void
 nk_widget_text_wrap(struct nk_command_buffer *o, struct nk_rect b,
     const char *string, int len, const struct nk_text *t,
     const struct nk_user_font *f)
 {
-    float width;
-    int glyphs = 0;
-    int fitting = 0;
     int done = 0;
     struct nk_rect line;
     struct nk_text text;
-    NK_INTERN nk_rune seperator[] = {' '};
 
     NK_ASSERT(o);
     NK_ASSERT(t);
@@ -28120,14 +32037,34 @@ nk_widget_text_wrap(struct nk_command_buffer *o, struct nk_rect b,
     line.w = b.w - 2 * t->padding.x;
     line.h = 2 * t->padding.y + f->height;
 
-    fitting = nk_text_clamp(f, string, len, line.w, &glyphs, &width, seperator,NK_LEN(seperator));
-    while (done < len) {
-        if (!fitting || line.y + line.h >= (b.y + b.h)) break;
+    while (done < len && line.y + line.h < b.y + b.h) {
+        const int fitting = nk_text_line(f, &string[done], len - done, line.w);
+        if (!fitting) break;
         nk_widget_text(o, line, &string[done], fitting, &text, NK_TEXT_LEFT, f);
         done += fitting;
-        line.y += f->height + 2 * t->padding.y;
-        fitting = nk_text_clamp(f, &string[done], len - done, line.w, &glyphs, &width, seperator,NK_LEN(seperator));
+        line.y += line.h;
     }
+}
+NK_API float
+nk_text_wrap_height(const struct nk_context *ctx, const char *text, int len, float width)
+{
+    const struct nk_user_font *f;
+    struct nk_vec2 padding;
+    int done = 0, lines = 0;
+    NK_ASSERT(ctx);
+    NK_ASSERT(text);
+    if (!ctx || !text || len <= 0) return 0;
+    f = ctx->style.font;
+    padding = ctx->style.text.padding;
+    width -= 2 * padding.x;
+    while (done < len) {
+        const int fitting = nk_text_line(f, &text[done], len - done, width);
+        if (!fitting) break;
+        done += fitting;
+        ++lines;
+    }
+    /* the last line ends above the edge */
+    return (float)lines * (f->height + 2 * padding.y) + 3 * padding.y + 1;
 }
 NK_API void
 nk_text_colored(struct nk_context *ctx, const char *str, int len,
@@ -30017,6 +33954,7 @@ nk_check_text(struct nk_context *ctx, const char *text, int len, nk_bool active)
 
     struct nk_rect bounds;
     enum nk_widget_layout_states state;
+    const nk_bool old = active;
 
     NK_ASSERT(ctx);
     NK_ASSERT(ctx->current);
@@ -30035,6 +33973,7 @@ nk_check_text(struct nk_context *ctx, const char *text, int len, nk_bool active)
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
     nk_do_toggle(&ctx->last_widget_state, &win->buffer, bounds, &active,
         text, len, NK_TOGGLE_CHECK, &style->checkbox, in, style->font, NK_WIDGET_LEFT, NK_TEXT_LEFT);
+    nk_edit_watch(ctx, active != old, nk_false);
     return active;
 }
 NK_API nk_bool
@@ -30047,6 +33986,7 @@ nk_check_text_align(struct nk_context *ctx, const char *text, int len, nk_bool a
 
     struct nk_rect bounds;
     enum nk_widget_layout_states state;
+    const nk_bool old = active;
 
     NK_ASSERT(ctx);
     NK_ASSERT(ctx->current);
@@ -30065,6 +34005,7 @@ nk_check_text_align(struct nk_context *ctx, const char *text, int len, nk_bool a
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
     nk_do_toggle(&ctx->last_widget_state, &win->buffer, bounds, &active,
         text, len, NK_TOGGLE_CHECK, &style->checkbox, in, style->font, widget_alignment, text_alignment);
+    nk_edit_watch(ctx, active != old, nk_false);
     return active;
 }
 NK_API unsigned int
@@ -30160,6 +34101,7 @@ nk_option_text(struct nk_context *ctx, const char *text, int len, nk_bool is_act
 
     struct nk_rect bounds;
     enum nk_widget_layout_states state;
+    const nk_bool old = is_active;
 
     NK_ASSERT(ctx);
     NK_ASSERT(ctx->current);
@@ -30178,6 +34120,7 @@ nk_option_text(struct nk_context *ctx, const char *text, int len, nk_bool is_act
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
     nk_do_toggle(&ctx->last_widget_state, &win->buffer, bounds, &is_active,
         text, len, NK_TOGGLE_OPTION, &style->option, in, style->font, NK_WIDGET_LEFT, NK_TEXT_LEFT);
+    nk_edit_watch(ctx, is_active && !old, nk_false); /* once more is no other choice */
     return is_active;
 }
 NK_API nk_bool
@@ -30190,6 +34133,7 @@ nk_option_text_align(struct nk_context *ctx, const char *text, int len, nk_bool 
 
     struct nk_rect bounds;
     enum nk_widget_layout_states state;
+    const nk_bool old = is_active;
 
     NK_ASSERT(ctx);
     NK_ASSERT(ctx->current);
@@ -30208,6 +34152,7 @@ nk_option_text_align(struct nk_context *ctx, const char *text, int len, nk_bool 
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
     nk_do_toggle(&ctx->last_widget_state, &win->buffer, bounds, &is_active,
         text, len, NK_TOGGLE_OPTION, &style->option, in, style->font, widget_alignment, text_alignment);
+    nk_edit_watch(ctx, is_active && !old, nk_false); /* once more is no other choice */
     return is_active;
 }
 NK_API nk_bool
@@ -30460,7 +34405,7 @@ nk_selectable_text(struct nk_context *ctx, const char *str, int len,
     const struct nk_style *style;
 
     enum nk_widget_layout_states state;
-    nk_bool pressed;
+    nk_bool pressed, old;
     struct nk_rect bounds;
 
     NK_ASSERT(ctx);
@@ -30476,11 +34421,14 @@ nk_selectable_text(struct nk_context *ctx, const char *str, int len,
 
     state = nk_widget(&bounds, ctx);
     pressed = nk_focus_item(ctx, nk_item_data(ctx, str, len), bounds, state);
+    old = *value;
     if (pressed) *value = !*value;
     if (!state) return 0;
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-    return nk_do_selectable(&ctx->last_widget_state, &win->buffer, bounds,
-                str, len, align, value, &style->selectable, in, style->font) || pressed;
+    if (nk_do_selectable(&ctx->last_widget_state, &win->buffer, bounds,
+                str, len, align, value, &style->selectable, in, style->font)) pressed = nk_true;
+    nk_edit_watch(ctx, *value != old, nk_false);
+    return pressed;
 }
 NK_API nk_bool
 nk_selectable_image_text(struct nk_context *ctx, struct nk_image img,
@@ -30492,7 +34440,7 @@ nk_selectable_image_text(struct nk_context *ctx, struct nk_image img,
     const struct nk_style *style;
 
     enum nk_widget_layout_states state;
-    nk_bool pressed;
+    nk_bool pressed, old;
     struct nk_rect bounds;
 
     NK_ASSERT(ctx);
@@ -30508,11 +34456,14 @@ nk_selectable_image_text(struct nk_context *ctx, struct nk_image img,
 
     state = nk_widget(&bounds, ctx);
     pressed = nk_focus_item(ctx, nk_item_data(ctx, str, len), bounds, state);
+    old = *value;
     if (pressed) *value = !*value;
     if (!state) return 0;
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-    return nk_do_selectable_image(&ctx->last_widget_state, &win->buffer, bounds,
-                str, len, align, value, &img, &style->selectable, in, style->font) || pressed;
+    if (nk_do_selectable_image(&ctx->last_widget_state, &win->buffer, bounds,
+                str, len, align, value, &img, &style->selectable, in, style->font)) pressed = nk_true;
+    nk_edit_watch(ctx, *value != old, nk_false);
+    return pressed;
 }
 NK_API nk_bool
 nk_selectable_symbol_text(struct nk_context *ctx, enum nk_symbol_type sym,
@@ -30524,7 +34475,7 @@ nk_selectable_symbol_text(struct nk_context *ctx, enum nk_symbol_type sym,
     const struct nk_style *style;
 
     enum nk_widget_layout_states state;
-    nk_bool pressed;
+    nk_bool pressed, old;
     struct nk_rect bounds;
 
     NK_ASSERT(ctx);
@@ -30540,11 +34491,14 @@ nk_selectable_symbol_text(struct nk_context *ctx, enum nk_symbol_type sym,
 
     state = nk_widget(&bounds, ctx);
     pressed = nk_focus_item(ctx, nk_item_data(ctx, str, len), bounds, state);
+    old = *value;
     if (pressed) *value = !*value;
     if (!state) return 0;
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-    return nk_do_selectable_symbol(&ctx->last_widget_state, &win->buffer, bounds,
-                str, len, align, value, sym, &style->selectable, in, style->font) || pressed;
+    if (nk_do_selectable_symbol(&ctx->last_widget_state, &win->buffer, bounds,
+                str, len, align, value, sym, &style->selectable, in, style->font)) pressed = nk_true;
+    nk_edit_watch(ctx, *value != old, nk_false);
+    return pressed;
 }
 NK_API nk_bool
 nk_selectable_symbol_label(struct nk_context *ctx, enum nk_symbol_type sym,
@@ -30627,7 +34581,9 @@ nk_slider_behavior(nk_flags *state, struct nk_rect *logical_cursor,
             slider_value = NK_CLAMP(slider_min, slider_value, slider_max);
             ratio = (slider_value - slider_min)/slider_step;
             logical_cursor->x = bounds.x + (logical_cursor->w * ratio);
-            in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.x = logical_cursor->x;
+            /* the largest value lies at the edge, just beside the slider */
+            in->mouse.buttons[NK_BUTTON_LEFT].clicked_pos.x =
+                NK_MIN(logical_cursor->x, bounds.x + bounds.w - 1);
         }
     }
 
@@ -30803,7 +34759,7 @@ nk_slider_float(struct nk_context *ctx, float min_value, float *value, float max
     const struct nk_style *style;
 
     int ret = 0;
-    float old_value;
+    float old_value, allowed;
     struct nk_rect bounds;
     enum nk_widget_layout_states state;
 
@@ -30820,13 +34776,18 @@ nk_slider_float(struct nk_context *ctx, float min_value, float *value, float max
 
     state = nk_widget(&bounds, ctx);
     nk_focus_item(ctx, nk_item_address(ctx, value), bounds, state);
-    if (!state) return ret;
+    if (!state) {
+        nk_edit_watch_mouse(ctx, nk_false, bounds);
+        return ret;
+    }
     in = (/*state == NK_WIDGET_ROM || */ state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
 
     old_value = *value;
     *value = nk_focus_step_value(ctx, min_value, *value, max_value, value_step);
     *value = nk_do_slider(&ctx->last_widget_state, &win->buffer, bounds, min_value,
                 *value, max_value, value_step, &style->slider, in, style->font);
+    allowed = NK_CLAMP(NK_MIN(min_value, max_value), old_value, NK_MAX(min_value, max_value));
+    nk_edit_watch_mouse(ctx, allowed > *value || allowed < *value, bounds);
     return (old_value > *value || old_value < *value);
 }
 NK_API float
@@ -31066,7 +35027,7 @@ nk_knob_float(struct nk_context *ctx, float min_value, float *value, float max_v
     const struct nk_style *style;
 
     int ret = 0;
-    float old_value;
+    float old_value, allowed;
     struct nk_rect bounds;
     enum nk_widget_layout_states state;
 
@@ -31084,7 +35045,10 @@ nk_knob_float(struct nk_context *ctx, float min_value, float *value, float max_v
 
     state = nk_widget(&bounds, ctx);
     nk_focus_item(ctx, nk_item_address(ctx, value), bounds, state);
-    if (!state) return ret;
+    if (!state) {
+        nk_edit_watch_mouse(ctx, nk_false, bounds);
+        return ret;
+    }
     in = (state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
 
     old_value = *value;
@@ -31092,6 +35056,8 @@ nk_knob_float(struct nk_context *ctx, float min_value, float *value, float max_v
     *value = nk_do_knob(&ctx->last_widget_state, &win->buffer, bounds, min_value,
                 *value, max_value, value_step, zero_direction, dead_zone_degrees / 360.0f, &style->knob, in);
 
+    allowed = NK_CLAMP(NK_MIN(min_value, max_value), old_value, NK_MAX(min_value, max_value));
+    nk_edit_watch_mouse(ctx, allowed > *value || allowed < *value, bounds);
     return (old_value > *value || old_value < *value);
 }
 NK_API nk_bool
@@ -31249,7 +35215,10 @@ nk_progress(struct nk_context *ctx, nk_size *cur, nk_size max, nk_bool is_modify
     state = nk_widget(&bounds, ctx);
     if (is_modifyable)
         nk_focus_item(ctx, nk_item_address(ctx, cur), bounds, state);
-    if (!state) return 0;
+    if (!state) {
+        if (is_modifyable) nk_edit_watch_mouse(ctx, nk_false, bounds);
+        return 0;
+    }
 
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
     old_value = *cur;
@@ -31261,6 +35230,8 @@ nk_progress(struct nk_context *ctx, nk_size *cur, nk_size max, nk_bool is_modify
     }
     *cur = nk_do_progress(&ctx->last_widget_state, &win->buffer, bounds,
             *cur, max, is_modifyable, &style->progress, in);
+    if (is_modifyable)
+        nk_edit_watch_mouse(ctx, *cur != NK_MIN(old_value, max), bounds);
     return (*cur != old_value);
 }
 NK_API nk_size
@@ -31581,8 +35552,11 @@ nk_do_scrollbarh(nk_flags *state,
 
 /* ===============================================================
  *
- *                          TEXT EDITOR
+ *                          ROWS OF A TEXT
  *
+ * Where the letters are: the size of a text, the letter under the mouse, the place
+ * of the cursor.
+ * From stb_textedit.h v1.8, public domain, Sean Barrett.
  * ===============================================================*/
 NK_LIB struct nk_vec2
 nk_text_calculate_text_bounds(const struct nk_user_font *font,
@@ -31644,31 +35618,9 @@ nk_text_calculate_text_bounds(const struct nk_user_font *font,
         *remaining = begin+text_len;
     return text_size;
 }
-/* stb_textedit.h - v1.8  - public domain - Sean Barrett */
-struct nk_text_find {
-   float x,y;    /* position of n'th character */
-   float height; /* height of line */
-   int first_char, length; /* first char of row, and length */
-   int prev_first;  /*_ first char of previous row */
-};
 
-struct nk_text_edit_row {
-   float x0,x1;
-   /* starting x location, end x location (allows for align=right, etc) */
-   float baseline_y_delta;
-   /* position of baseline relative to previous row's baseline*/
-   float ymin,ymax;
-   /* height of row above and below baseline */
-   int num_chars;
-};
 
-/* forward declarations */
-NK_INTERN void nk_textedit_makeundo_delete(struct nk_text_edit*, int, int);
-NK_INTERN void nk_textedit_makeundo_insert(struct nk_text_edit*, int, int);
-NK_INTERN void nk_textedit_makeundo_replace(struct nk_text_edit*, int, int, int);
-#define NK_TEXT_HAS_SELECTION(s)   ((s)->select_start != (s)->select_end)
-
-NK_INTERN float
+NK_LIB float
 nk_textedit_get_width(const struct nk_text_edit *edit, int line_start, int char_id,
     const struct nk_user_font *font)
 {
@@ -31677,7 +35629,7 @@ nk_textedit_get_width(const struct nk_text_edit *edit, int line_start, int char_
     const char *str = nk_str_at_const(&edit->string, line_start + char_id, &unicode, &len);
     return font->width(font->userdata, font->height, str, len);
 }
-NK_INTERN void
+NK_LIB void
 nk_textedit_layout_row(struct nk_text_edit_row *r, struct nk_text_edit *edit,
     int line_start_id, float row_height, const struct nk_user_font *font)
 {
@@ -31685,11 +35637,12 @@ nk_textedit_layout_row(struct nk_text_edit_row *r, struct nk_text_edit *edit,
     int glyphs = 0;
     nk_rune unicode;
     const char *remaining;
-    int len = nk_str_len_char(&edit->string);
-    const char *end = nk_str_get_const(&edit->string) + len;
+    const char *begin = nk_str_get_const(&edit->string); /* NULL if there is no text */
     const char *text = nk_str_at_const(&edit->string, line_start_id, &unicode, &l);
+    const int len = (begin && text) ?
+        nk_str_len_char(&edit->string) - (int)(text - begin) : 0;
     const struct nk_vec2 size = nk_text_calculate_text_bounds(font,
-        text, (int)(end - text), row_height, &remaining, 0, &glyphs, NK_STOP_ON_NEW_LINE);
+        text, len, row_height, &remaining, 0, &glyphs, NK_STOP_ON_NEW_LINE);
 
     r->x0 = 0.0f;
     r->x1 = size.x;
@@ -31780,7 +35733,7 @@ nk_textedit_drag(struct nk_text_edit *state, float x, float y,
         state->select_start = state->cursor;
     state->cursor = state->select_end = p;
 }
-NK_INTERN void
+NK_LIB void
 nk_textedit_find_charpos(struct nk_text_find *find, struct nk_text_edit *state,
     int n, int single_line, const struct nk_user_font *font, float row_height)
 {
@@ -31837,7 +35790,16 @@ nk_textedit_find_charpos(struct nk_text_find *find, struct nk_text_edit *state,
     for (i=0; first+i < n; ++i)
         find->x += nk_textedit_get_width(state, first, i, font);
 }
-NK_INTERN void
+
+
+/* ===============================================================
+ *
+ *                          TEXT EDITOR
+ *
+ * The cursor, the selection and changes of the text.
+ * From stb_textedit.h v1.8, public domain, Sean Barrett.
+ * ===============================================================*/
+NK_LIB void
 nk_textedit_clamp(struct nk_text_edit *state)
 {
     /* make the selection/cursor state valid if client altered the string */
@@ -31887,7 +35849,7 @@ nk_textedit_sortselection(struct nk_text_edit *state)
         state->select_start = temp;
     }
 }
-NK_INTERN void
+NK_LIB void
 nk_textedit_move_to_first(struct nk_text_edit *state)
 {
     /* move cursor to first character of selection */
@@ -31898,7 +35860,7 @@ nk_textedit_move_to_first(struct nk_text_edit *state)
         state->has_preferred_x = 0;
     }
 }
-NK_INTERN void
+NK_LIB void
 nk_textedit_move_to_last(struct nk_text_edit *state)
 {
     /* move cursor to last character of selection */
@@ -31924,7 +35886,7 @@ nk_is_word_boundary( struct nk_text_edit *state, int idx)
     return NK_IS_WORD_BOUNDARY(c);
 #endif
 }
-NK_INTERN int
+NK_LIB int
 nk_textedit_move_to_word_previous(struct nk_text_edit *state)
 {
    int c = state->cursor - 1;
@@ -31940,7 +35902,7 @@ nk_textedit_move_to_word_previous(struct nk_text_edit *state)
 
    return c;
 }
-NK_INTERN int
+NK_LIB int
 nk_textedit_move_to_word_next(struct nk_text_edit *state)
 {
    const int len = state->string.len;
@@ -31956,7 +35918,7 @@ nk_textedit_move_to_word_next(struct nk_text_edit *state)
 
    return c;
 }
-NK_INTERN void
+NK_LIB void
 nk_textedit_prep_selection_at_cursor(struct nk_text_edit *state)
 {
     /* update selection and cursor to match each other */
@@ -32006,6 +35968,7 @@ nk_textedit_text(struct nk_text_edit *state, const char *text, int total_len)
     nk_rune unicode;
     int glyph_len;
     int text_len = 0;
+    nk_bool replace;
 
     NK_ASSERT(state);
     NK_ASSERT(text);
@@ -32021,34 +35984,338 @@ nk_textedit_text(struct nk_text_edit *state, const char *text, int total_len)
         /* filter incoming text */
         if (state->filter && !state->filter(state, unicode)) goto next;
 
-        if (!NK_TEXT_HAS_SELECTION(state) &&
-            state->cursor < state->string.len)
-        {
-            if (state->mode == NK_TEXT_EDIT_MODE_REPLACE) {
-                nk_textedit_makeundo_replace(state, state->cursor, 1, 1);
-                nk_str_delete_runes(&state->string, state->cursor, 1);
-            }
-            if (nk_str_insert_text_utf8(&state->string, state->cursor,
-                                        text+text_len, 1))
-            {
-                ++state->cursor;
-                state->has_preferred_x = 0;
-            }
-        } else {
-            nk_textedit_delete_selection(state); /* implicitly clamps */
-            if (nk_str_insert_text_utf8(&state->string, state->cursor,
-                                        text+text_len, 1))
-            {
-                nk_textedit_makeundo_insert(state, state->cursor, 1);
-                state->cursor = NK_MIN(state->cursor + 1, state->string.len);
-                state->has_preferred_x = 0;
-            }
+        replace = state->mode == NK_TEXT_EDIT_MODE_REPLACE &&
+            !NK_TEXT_HAS_SELECTION(state) && state->cursor < state->string.len;
+        if (replace) {
+            nk_textedit_makeundo_replace(state, state->cursor, 1, 1);
+            nk_str_delete_runes(&state->string, state->cursor, 1);
+        } else nk_textedit_delete_selection(state); /* implicitly clamps */
+
+        if (nk_str_insert_text_utf8(&state->string, state->cursor, text+text_len, 1)) {
+            if (!replace) nk_textedit_makeundo_insert(state, state->cursor, 1);
+            state->cursor = NK_MIN(state->cursor + 1, state->string.len);
+            state->has_preferred_x = 0;
+        } else if (replace) {
+            /* no room: the step only brings back the old letter */
+            state->undo.undo_rec[state->undo.undo_point-1].delete_length = 0;
         }
         next:
         text_len += glyph_len;
         glyph_len = nk_utf_decode(text + text_len, &unicode, total_len-text_len);
     }
 }
+NK_LIB void
+nk_textedit_clear_state(struct nk_text_edit *state, enum nk_text_edit_type type,
+    nk_plugin_filter filter)
+{
+    /* reset the state to default */
+   state->undo.undo_point = 0;
+   state->undo.undo_char_point = 0;
+   state->undo.redo_point = NK_TEXTEDIT_UNDOSTATECOUNT;
+   state->undo.redo_char_point = NK_TEXTEDIT_UNDOCHARCOUNT;
+   state->select_end = state->select_start = 0;
+   state->cursor = 0;
+   state->has_preferred_x = 0;
+   state->preferred_x = 0;
+   state->cursor_at_end_of_line = 0;
+   state->initialized = 1;
+   state->single_line = (unsigned char)(type == NK_TEXT_EDIT_SINGLE_LINE);
+   state->mode = NK_TEXT_EDIT_MODE_VIEW;
+   state->filter = filter;
+   state->scrollbar = nk_vec2(0,0);
+}
+NK_API void
+nk_textedit_init_fixed(struct nk_text_edit *state, void *memory, nk_size size)
+{
+    NK_ASSERT(state);
+    NK_ASSERT(memory);
+    if (!state || !memory || !size) return;
+    NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
+    nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
+    nk_str_init_fixed(&state->string, memory, size);
+}
+NK_API void
+nk_textedit_init(struct nk_text_edit *state, const struct nk_allocator *alloc, nk_size size)
+{
+    NK_ASSERT(state);
+    NK_ASSERT(alloc);
+    if (!state || !alloc) return;
+    NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
+    nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
+    nk_str_init(&state->string, alloc, size);
+}
+#ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
+NK_API void
+nk_textedit_init_default(struct nk_text_edit *state)
+{
+    NK_ASSERT(state);
+    if (!state) return;
+    NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
+    nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
+    nk_str_init_default(&state->string);
+}
+#endif
+NK_API void
+nk_textedit_select_all(struct nk_text_edit *state)
+{
+    NK_ASSERT(state);
+    state->select_start = 0;
+    state->select_end = state->string.len;
+}
+NK_API void
+nk_textedit_free(struct nk_text_edit *state)
+{
+    NK_ASSERT(state);
+    if (!state) return;
+    nk_str_free(&state->string);
+}
+
+
+/* ===============================================================
+ *
+ *                          UNDO IN A TEXT FIELD
+ *
+ * From stb_textedit.h v1.8, public domain, Sean Barrett.
+ * ===============================================================*/
+NK_INTERN void
+nk_textedit_flush_redo(struct nk_text_undo_state *state)
+{
+    state->redo_point = NK_TEXTEDIT_UNDOSTATECOUNT;
+    state->redo_char_point = NK_TEXTEDIT_UNDOCHARCOUNT;
+}
+NK_INTERN void
+nk_textedit_discard_undo(struct nk_text_undo_state *state)
+{
+    /* discard the oldest entry in the undo list */
+    if (state->undo_point > 0) {
+        /* if the 0th undo state has characters, clean those up */
+        if (state->undo_rec[0].char_storage >= 0) {
+            int n = state->undo_rec[0].insert_length, i;
+            /* delete n characters from all other records */
+            state->undo_char_point = (short)(state->undo_char_point - n);
+            NK_MEMCPY(state->undo_char, state->undo_char + n,
+                (nk_size)state->undo_char_point*sizeof(nk_rune));
+            for (i=0; i < state->undo_point; ++i) {
+                if (state->undo_rec[i].char_storage >= 0)
+                state->undo_rec[i].char_storage = (short)
+                    (state->undo_rec[i].char_storage - n);
+            }
+        }
+        --state->undo_point;
+        NK_MEMCPY(state->undo_rec, state->undo_rec+1,
+            (nk_size)((nk_size)state->undo_point * sizeof(state->undo_rec[0])));
+    }
+}
+NK_INTERN void
+nk_textedit_discard_redo(struct nk_text_undo_state *state)
+{
+/*  discard the oldest entry in the redo list--it's bad if this
+    ever happens, but because undo & redo have to store the actual
+    characters in different cases, the redo character buffer can
+    fill up even though the undo buffer didn't */
+    nk_size num;
+    int k = NK_TEXTEDIT_UNDOSTATECOUNT-1;
+    if (state->redo_point <= k) {
+        /* if the k'th undo state has characters, clean those up */
+        if (state->undo_rec[k].char_storage >= 0) {
+            int n = state->undo_rec[k].insert_length, i;
+            /* delete n characters from all other records */
+            state->redo_char_point = (short)(state->redo_char_point + n);
+            num = (nk_size)(NK_TEXTEDIT_UNDOCHARCOUNT - state->redo_char_point);
+            NK_MEMCPY(state->undo_char + state->redo_char_point,
+                state->undo_char + state->redo_char_point-n, num * sizeof(nk_rune));
+            for (i = state->redo_point; i < k; ++i) {
+                if (state->undo_rec[i].char_storage >= 0) {
+                    state->undo_rec[i].char_storage = (short)
+                        (state->undo_rec[i].char_storage + n);
+                }
+            }
+        }
+        /* the other records move up into the place of the k'th */
+        num = (nk_size)(k - state->redo_point);
+        if (num) NK_MEMCPY(state->undo_rec + state->redo_point+1,
+            state->undo_rec + state->redo_point, num * sizeof(state->undo_rec[0]));
+        ++state->redo_point;
+    }
+}
+NK_INTERN struct nk_text_undo_record*
+nk_textedit_create_undo_record(struct nk_text_undo_state *state, int numchars)
+{
+    /* any time we create a new undo record, we discard redo*/
+    nk_textedit_flush_redo(state);
+
+    /* if we have no free records, we have to make room,
+     * by sliding the existing records down */
+    if (state->undo_point == NK_TEXTEDIT_UNDOSTATECOUNT)
+        nk_textedit_discard_undo(state);
+
+    /* if the characters to store won't possibly fit in the buffer,
+     * we can't undo */
+    if (numchars > NK_TEXTEDIT_UNDOCHARCOUNT) {
+        state->undo_point = 0;
+        state->undo_char_point = 0;
+        return 0;
+    }
+
+    /* if we don't have enough free characters in the buffer,
+     * we have to make room */
+    while (state->undo_char_point + numchars > NK_TEXTEDIT_UNDOCHARCOUNT)
+        nk_textedit_discard_undo(state);
+    return &state->undo_rec[state->undo_point++];
+}
+NK_INTERN nk_rune*
+nk_textedit_createundo(struct nk_text_undo_state *state, int pos,
+    int insert_len, int delete_len)
+{
+    struct nk_text_undo_record *r = nk_textedit_create_undo_record(state, insert_len);
+    if (r == 0)
+        return 0;
+
+    r->where = pos;
+    r->insert_length = (short) insert_len;
+    r->delete_length = delete_len;
+
+    if (insert_len == 0) {
+        r->char_storage = -1;
+        return 0;
+    } else {
+        r->char_storage = state->undo_char_point;
+        state->undo_char_point = (short)(state->undo_char_point +  insert_len);
+        return &state->undo_char[r->char_storage];
+    }
+}
+NK_API void
+nk_textedit_undo(struct nk_text_edit *state)
+{
+    struct nk_text_undo_state *s = &state->undo;
+    struct nk_text_undo_record u, *r;
+    if (s->undo_point == 0)
+        return;
+
+    /* we need to do two things: apply the undo record, and create a redo record */
+    u = s->undo_rec[s->undo_point-1];
+    s->undo_point--;
+
+    if (s->undo_char_point + u.delete_length > NK_TEXTEDIT_UNDOCHARCOUNT) {
+        /* The redo record has to keep the characters that are deleted now, but there
+         * is no space for them. The later redo records build on this one, so none of
+         * them can be used any more. */
+        nk_textedit_flush_redo(s);
+    } else {
+        int i;
+        while (s->undo_char_point + u.delete_length > s->redo_char_point)
+            nk_textedit_discard_redo(s);
+
+        s->redo_point--;
+        r = &s->undo_rec[s->redo_point];
+        r->where = u.where;
+        r->insert_length = (short)u.delete_length;
+        r->delete_length = u.insert_length;
+        r->char_storage = -1;
+        if (u.delete_length) {
+            s->redo_char_point = (short)(s->redo_char_point - u.delete_length);
+            r->char_storage = s->redo_char_point;
+            for (i=0; i < u.delete_length; ++i)
+                s->undo_char[r->char_storage + i] =
+                    nk_str_rune_at(&state->string, u.where + i);
+        }
+    }
+    if (u.delete_length)
+        nk_str_delete_runes(&state->string, u.where, u.delete_length);
+
+    /* check type of recorded action: */
+    if (u.insert_length) {
+        /* easy case: was a deletion, so we need to insert n characters */
+        nk_str_insert_text_runes(&state->string, u.where,
+            &s->undo_char[u.char_storage], u.insert_length);
+        s->undo_char_point = (short)(s->undo_char_point - u.insert_length);
+    }
+    state->cursor = u.where + u.insert_length;
+}
+NK_API void
+nk_textedit_redo(struct nk_text_edit *state)
+{
+    struct nk_text_undo_state *s = &state->undo;
+    struct nk_text_undo_record *u, r;
+    if (s->redo_point == NK_TEXTEDIT_UNDOSTATECOUNT)
+        return;
+
+    /* we need to do two things: apply the redo record, and create an undo record */
+    u = &s->undo_rec[s->undo_point];
+    r = s->undo_rec[s->redo_point];
+
+    /* we KNOW there must be room for the undo record, because the redo record
+    was derived from an undo record */
+    u->delete_length = r.insert_length;
+    u->insert_length = (short)r.delete_length;
+    u->where = r.where;
+    u->char_storage = -1;
+
+    if (r.delete_length) {
+        /* the redo record requires us to delete characters, so the undo record
+        needs to store the characters */
+        if (s->undo_char_point + u->insert_length > s->redo_char_point) {
+            u->insert_length = 0;
+            u->delete_length = 0;
+        } else {
+            int i;
+            u->char_storage = s->undo_char_point;
+            s->undo_char_point = (short)(s->undo_char_point + u->insert_length);
+
+            /* now save the characters */
+            for (i=0; i < u->insert_length; ++i) {
+                s->undo_char[u->char_storage + i] =
+                    nk_str_rune_at(&state->string, u->where + i);
+            }
+        }
+        nk_str_delete_runes(&state->string, r.where, r.delete_length);
+    }
+
+    if (r.insert_length) {
+        /* easy case: need to insert n characters */
+        nk_str_insert_text_runes(&state->string, r.where,
+            &s->undo_char[r.char_storage], r.insert_length);
+        s->redo_char_point = (short)(s->redo_char_point + r.insert_length);
+    }
+    state->cursor = r.where + r.insert_length;
+
+    s->undo_point++;
+    s->redo_point++;
+}
+NK_LIB void
+nk_textedit_makeundo_insert(struct nk_text_edit *state, int where, int length)
+{
+    nk_textedit_createundo(&state->undo, where, 0, length);
+}
+NK_LIB void
+nk_textedit_makeundo_delete(struct nk_text_edit *state, int where, int length)
+{
+    int i;
+    nk_rune *p = nk_textedit_createundo(&state->undo, where, length, 0);
+    if (p) {
+        for (i=0; i < length; ++i)
+            p[i] = nk_str_rune_at(&state->string, where+i);
+    }
+}
+NK_LIB void
+nk_textedit_makeundo_replace(struct nk_text_edit *state, int where,
+    int old_length, int new_length)
+{
+    int i;
+    nk_rune *p = nk_textedit_createundo(&state->undo, where, old_length, new_length);
+    if (p) {
+        for (i=0; i < old_length; ++i)
+            p[i] = nk_str_rune_at(&state->string, where+i);
+    }
+}
+
+
+/* ===============================================================
+ *
+ *                          KEYS OF A TEXT FIELD
+ *
+ * From stb_textedit.h v1.8, public domain, Sean Barrett.
+ * ===============================================================*/
 NK_LIB void
 nk_textedit_key(struct nk_text_edit *state, enum nk_keys key, int shift_mod,
     const struct nk_user_font *font, float row_height)
@@ -32355,325 +36622,13 @@ retry:
         }} break;
     }
 }
-NK_INTERN void
-nk_textedit_flush_redo(struct nk_text_undo_state *state)
-{
-    state->redo_point = NK_TEXTEDIT_UNDOSTATECOUNT;
-    state->redo_char_point = NK_TEXTEDIT_UNDOCHARCOUNT;
-}
-NK_INTERN void
-nk_textedit_discard_undo(struct nk_text_undo_state *state)
-{
-    /* discard the oldest entry in the undo list */
-    if (state->undo_point > 0) {
-        /* if the 0th undo state has characters, clean those up */
-        if (state->undo_rec[0].char_storage >= 0) {
-            int n = state->undo_rec[0].insert_length, i;
-            /* delete n characters from all other records */
-            state->undo_char_point = (short)(state->undo_char_point - n);
-            NK_MEMCPY(state->undo_char, state->undo_char + n,
-                (nk_size)state->undo_char_point*sizeof(nk_rune));
-            for (i=0; i < state->undo_point; ++i) {
-                if (state->undo_rec[i].char_storage >= 0)
-                state->undo_rec[i].char_storage = (short)
-                    (state->undo_rec[i].char_storage - n);
-            }
-        }
-        --state->undo_point;
-        NK_MEMCPY(state->undo_rec, state->undo_rec+1,
-            (nk_size)((nk_size)state->undo_point * sizeof(state->undo_rec[0])));
-    }
-}
-NK_INTERN void
-nk_textedit_discard_redo(struct nk_text_undo_state *state)
-{
-/*  discard the oldest entry in the redo list--it's bad if this
-    ever happens, but because undo & redo have to store the actual
-    characters in different cases, the redo character buffer can
-    fill up even though the undo buffer didn't */
-    nk_size num;
-    int k = NK_TEXTEDIT_UNDOSTATECOUNT-1;
-    if (state->redo_point <= k) {
-        /* if the k'th undo state has characters, clean those up */
-        if (state->undo_rec[k].char_storage >= 0) {
-            int n = state->undo_rec[k].insert_length, i;
-            /* delete n characters from all other records */
-            state->redo_char_point = (short)(state->redo_char_point + n);
-            num = (nk_size)(NK_TEXTEDIT_UNDOCHARCOUNT - state->redo_char_point);
-            NK_MEMCPY(state->undo_char + state->redo_char_point,
-                state->undo_char + state->redo_char_point-n, num * sizeof(char));
-            for (i = state->redo_point; i < k; ++i) {
-                if (state->undo_rec[i].char_storage >= 0) {
-                    state->undo_rec[i].char_storage = (short)
-                        (state->undo_rec[i].char_storage + n);
-                }
-            }
-        }
-        ++state->redo_point;
-        num = (nk_size)(NK_TEXTEDIT_UNDOSTATECOUNT - state->redo_point);
-        if (num) NK_MEMCPY(state->undo_rec + state->redo_point-1,
-            state->undo_rec + state->redo_point, num * sizeof(state->undo_rec[0]));
-    }
-}
-NK_INTERN struct nk_text_undo_record*
-nk_textedit_create_undo_record(struct nk_text_undo_state *state, int numchars)
-{
-    /* any time we create a new undo record, we discard redo*/
-    nk_textedit_flush_redo(state);
-
-    /* if we have no free records, we have to make room,
-     * by sliding the existing records down */
-    if (state->undo_point == NK_TEXTEDIT_UNDOSTATECOUNT)
-        nk_textedit_discard_undo(state);
-
-    /* if the characters to store won't possibly fit in the buffer,
-     * we can't undo */
-    if (numchars > NK_TEXTEDIT_UNDOCHARCOUNT) {
-        state->undo_point = 0;
-        state->undo_char_point = 0;
-        return 0;
-    }
-
-    /* if we don't have enough free characters in the buffer,
-     * we have to make room */
-    while (state->undo_char_point + numchars > NK_TEXTEDIT_UNDOCHARCOUNT)
-        nk_textedit_discard_undo(state);
-    return &state->undo_rec[state->undo_point++];
-}
-NK_INTERN nk_rune*
-nk_textedit_createundo(struct nk_text_undo_state *state, int pos,
-    int insert_len, int delete_len)
-{
-    struct nk_text_undo_record *r = nk_textedit_create_undo_record(state, insert_len);
-    if (r == 0)
-        return 0;
-
-    r->where = pos;
-    r->insert_length = (short) insert_len;
-    r->delete_length = (short) delete_len;
-
-    if (insert_len == 0) {
-        r->char_storage = -1;
-        return 0;
-    } else {
-        r->char_storage = state->undo_char_point;
-        state->undo_char_point = (short)(state->undo_char_point +  insert_len);
-        return &state->undo_char[r->char_storage];
-    }
-}
-NK_API void
-nk_textedit_undo(struct nk_text_edit *state)
-{
-    struct nk_text_undo_state *s = &state->undo;
-    struct nk_text_undo_record u, *r;
-    if (s->undo_point == 0)
-        return;
-
-    /* we need to do two things: apply the undo record, and create a redo record */
-    u = s->undo_rec[s->undo_point-1];
-    r = &s->undo_rec[s->redo_point-1];
-    r->char_storage = -1;
-
-    r->insert_length = u.delete_length;
-    r->delete_length = u.insert_length;
-    r->where = u.where;
-
-    if (u.delete_length)
-    {
-       /*   if the undo record says to delete characters, then the redo record will
-            need to re-insert the characters that get deleted, so we need to store
-            them.
-            there are three cases:
-                - there's enough room to store the characters
-                - characters stored for *redoing* don't leave room for redo
-                - characters stored for *undoing* don't leave room for redo
-            if the last is true, we have to bail */
-        if (s->undo_char_point + u.delete_length >= NK_TEXTEDIT_UNDOCHARCOUNT) {
-            /* the undo records take up too much character space; there's no space
-            * to store the redo characters */
-            r->insert_length = 0;
-        } else {
-            int i;
-            /* there's definitely room to store the characters eventually */
-            while (s->undo_char_point + u.delete_length > s->redo_char_point) {
-                /* there's currently not enough room, so discard a redo record */
-                nk_textedit_discard_redo(s);
-                /* should never happen: */
-                if (s->redo_point == NK_TEXTEDIT_UNDOSTATECOUNT)
-                    return;
-            }
-
-            r = &s->undo_rec[s->redo_point-1];
-            r->char_storage = (short)(s->redo_char_point - u.delete_length);
-            s->redo_char_point = (short)(s->redo_char_point -  u.delete_length);
-
-            /* now save the characters */
-            for (i=0; i < u.delete_length; ++i)
-                s->undo_char[r->char_storage + i] =
-                    nk_str_rune_at(&state->string, u.where + i);
-        }
-        /* now we can carry out the deletion */
-        nk_str_delete_runes(&state->string, u.where, u.delete_length);
-    }
-
-    /* check type of recorded action: */
-    if (u.insert_length) {
-        /* easy case: was a deletion, so we need to insert n characters */
-        nk_str_insert_text_runes(&state->string, u.where,
-            &s->undo_char[u.char_storage], u.insert_length);
-        s->undo_char_point = (short)(s->undo_char_point - u.insert_length);
-    }
-    state->cursor = (short)(u.where + u.insert_length);
-
-    s->undo_point--;
-    s->redo_point--;
-}
-NK_API void
-nk_textedit_redo(struct nk_text_edit *state)
-{
-    struct nk_text_undo_state *s = &state->undo;
-    struct nk_text_undo_record *u, r;
-    if (s->redo_point == NK_TEXTEDIT_UNDOSTATECOUNT)
-        return;
-
-    /* we need to do two things: apply the redo record, and create an undo record */
-    u = &s->undo_rec[s->undo_point];
-    r = s->undo_rec[s->redo_point];
-
-    /* we KNOW there must be room for the undo record, because the redo record
-    was derived from an undo record */
-    u->delete_length = r.insert_length;
-    u->insert_length = r.delete_length;
-    u->where = r.where;
-    u->char_storage = -1;
-
-    if (r.delete_length) {
-        /* the redo record requires us to delete characters, so the undo record
-        needs to store the characters */
-        if (s->undo_char_point + u->insert_length > s->redo_char_point) {
-            u->insert_length = 0;
-            u->delete_length = 0;
-        } else {
-            int i;
-            u->char_storage = s->undo_char_point;
-            s->undo_char_point = (short)(s->undo_char_point + u->insert_length);
-
-            /* now save the characters */
-            for (i=0; i < u->insert_length; ++i) {
-                s->undo_char[u->char_storage + i] =
-                    nk_str_rune_at(&state->string, u->where + i);
-            }
-        }
-        nk_str_delete_runes(&state->string, r.where, r.delete_length);
-    }
-
-    if (r.insert_length) {
-        /* easy case: need to insert n characters */
-        nk_str_insert_text_runes(&state->string, r.where,
-            &s->undo_char[r.char_storage], r.insert_length);
-    }
-    state->cursor = r.where + r.insert_length;
-
-    s->undo_point++;
-    s->redo_point++;
-}
-NK_INTERN void
-nk_textedit_makeundo_insert(struct nk_text_edit *state, int where, int length)
-{
-    nk_textedit_createundo(&state->undo, where, 0, length);
-}
-NK_INTERN void
-nk_textedit_makeundo_delete(struct nk_text_edit *state, int where, int length)
-{
-    int i;
-    nk_rune *p = nk_textedit_createundo(&state->undo, where, length, 0);
-    if (p) {
-        for (i=0; i < length; ++i)
-            p[i] = nk_str_rune_at(&state->string, where+i);
-    }
-}
-NK_INTERN void
-nk_textedit_makeundo_replace(struct nk_text_edit *state, int where,
-    int old_length, int new_length)
-{
-    int i;
-    nk_rune *p = nk_textedit_createundo(&state->undo, where, old_length, new_length);
-    if (p) {
-        for (i=0; i < old_length; ++i)
-            p[i] = nk_str_rune_at(&state->string, where+i);
-    }
-}
-NK_LIB void
-nk_textedit_clear_state(struct nk_text_edit *state, enum nk_text_edit_type type,
-    nk_plugin_filter filter)
-{
-    /* reset the state to default */
-   state->undo.undo_point = 0;
-   state->undo.undo_char_point = 0;
-   state->undo.redo_point = NK_TEXTEDIT_UNDOSTATECOUNT;
-   state->undo.redo_char_point = NK_TEXTEDIT_UNDOCHARCOUNT;
-   state->select_end = state->select_start = 0;
-   state->cursor = 0;
-   state->has_preferred_x = 0;
-   state->preferred_x = 0;
-   state->cursor_at_end_of_line = 0;
-   state->initialized = 1;
-   state->single_line = (unsigned char)(type == NK_TEXT_EDIT_SINGLE_LINE);
-   state->mode = NK_TEXT_EDIT_MODE_VIEW;
-   state->filter = filter;
-   state->scrollbar = nk_vec2(0,0);
-}
-NK_API void
-nk_textedit_init_fixed(struct nk_text_edit *state, void *memory, nk_size size)
-{
-    NK_ASSERT(state);
-    NK_ASSERT(memory);
-    if (!state || !memory || !size) return;
-    NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
-    nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
-    nk_str_init_fixed(&state->string, memory, size);
-}
-NK_API void
-nk_textedit_init(struct nk_text_edit *state, const struct nk_allocator *alloc, nk_size size)
-{
-    NK_ASSERT(state);
-    NK_ASSERT(alloc);
-    if (!state || !alloc) return;
-    NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
-    nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
-    nk_str_init(&state->string, alloc, size);
-}
-#ifdef NK_INCLUDE_DEFAULT_ALLOCATOR
-NK_API void
-nk_textedit_init_default(struct nk_text_edit *state)
-{
-    NK_ASSERT(state);
-    if (!state) return;
-    NK_MEMSET(state, 0, sizeof(struct nk_text_edit));
-    nk_textedit_clear_state(state, NK_TEXT_EDIT_SINGLE_LINE, 0);
-    nk_str_init_default(&state->string);
-}
-#endif
-NK_API void
-nk_textedit_select_all(struct nk_text_edit *state)
-{
-    NK_ASSERT(state);
-    state->select_start = 0;
-    state->select_end = state->string.len;
-}
-NK_API void
-nk_textedit_free(struct nk_text_edit *state)
-{
-    NK_ASSERT(state);
-    if (!state) return;
-    nk_str_free(&state->string);
-}
 
 
 /* ===============================================================
  *
- *                          FILTER
+ *                          FILTERS
  *
+ * Which letters a text field takes.
  * ===============================================================*/
 NK_API nk_bool
 nk_filter_default(const struct nk_text_edit *box, nk_rune unicode)
@@ -32732,10 +36687,12 @@ nk_filter_binary(const struct nk_text_edit *box, nk_rune unicode)
     else return nk_true;
 }
 
+
 /* ===============================================================
  *
- *                          EDIT
+ *                          ONE TEXT FIELD
  *
+ * Its input and how it is drawn.
  * ===============================================================*/
 NK_LIB void
 nk_edit_draw_text(struct nk_command_buffer *out,
@@ -32820,6 +36777,368 @@ nk_edit_draw_text(struct nk_command_buffer *out,
             &txt, NK_TEXT_LEFT, font);
     }}
 }
+/* Mouse, keys, typed text and clipboard. Returns whether the field has to scroll to
+ * the cursor. */
+NK_INTERN nk_bool
+nk_edit_input(struct nk_text_edit *edit, struct nk_input *in, struct nk_rect area,
+    nk_bool is_hovered, nk_bool select_all, nk_flags flags, nk_plugin_filter filter,
+    const struct nk_user_font *font, float row_height, nk_flags *ret)
+{
+    nk_bool cursor_follow = nk_false;
+    int shift_mod = in->keyboard.keys[NK_KEY_SHIFT].down;
+    const float mouse_x = (in->mouse.pos.x - area.x) + edit->scrollbar.x;
+    const float mouse_y = (in->mouse.pos.y - area.y) + edit->scrollbar.y;
+
+    /* mouse click handler */
+    if (select_all) {
+        nk_textedit_select_all(edit);
+    } else if (is_hovered && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT)) {
+        nk_textedit_click(edit, mouse_x, mouse_y, font, row_height);
+    } else if (is_hovered && in->mouse.buttons[NK_BUTTON_LEFT].down &&
+        nk_input_is_mouse_moved(in)) {
+        nk_textedit_drag(edit, mouse_x, mouse_y, font, row_height);
+        cursor_follow = nk_true;
+    } else if (is_hovered && nk_input_is_mouse_pressed(in, NK_BUTTON_RIGHT)) {
+        nk_textedit_key(edit, NK_KEY_TEXT_WORD_LEFT, nk_false, font, row_height);
+        nk_textedit_key(edit, NK_KEY_TEXT_WORD_RIGHT, nk_true, font, row_height);
+        cursor_follow = nk_true;
+    }
+
+    {int i; /* keyboard input */
+    int old_mode = edit->mode;
+    for (i = 0; i < NK_KEY_MAX; ++i) {
+        if (i == NK_KEY_ENTER || i == NK_KEY_TAB) continue; /* special case */
+        if (nk_input_is_key_pressed(in, (enum nk_keys)i)) {
+            nk_textedit_key(edit, (enum nk_keys)i, shift_mod, font, row_height);
+            cursor_follow = nk_true;
+        }
+    }
+    if (old_mode != edit->mode) {
+        in->keyboard.text_len = 0;
+    }}
+
+    /* text input */
+    edit->filter = filter;
+    if (in->keyboard.text_len) {
+        nk_textedit_text(edit, in->keyboard.text, in->keyboard.text_len);
+        cursor_follow = nk_true;
+        in->keyboard.text_len = 0;
+    }
+
+    /* enter key handler */
+    if (nk_input_is_key_pressed(in, NK_KEY_ENTER)) {
+        cursor_follow = nk_true;
+        if (flags & NK_EDIT_CTRL_ENTER_NEWLINE && shift_mod)
+            nk_textedit_text(edit, "\n", 1);
+        else if (flags & NK_EDIT_SIG_ENTER)
+            *ret |= NK_EDIT_COMMITTED;
+        else nk_textedit_text(edit, "\n", 1);
+    }
+
+    /* cut & copy handler */
+    {int copy= nk_input_is_key_pressed(in, NK_KEY_COPY);
+    int cut = nk_input_is_key_pressed(in, NK_KEY_CUT);
+    if ((copy || cut) && (flags & NK_EDIT_CLIPBOARD))
+    {
+        int glyph_len;
+        nk_rune unicode;
+        const char *text, *text_end;
+        int b = edit->select_start;
+        int e = edit->select_end;
+
+        int begin = NK_MIN(b, e);
+        int end = NK_MAX(b, e);
+        text = nk_str_at_const(&edit->string, begin, &unicode, &glyph_len);
+        text_end = nk_str_at_const(&edit->string, end, &unicode, &glyph_len);
+        /* the clipboard counts bytes, a selection counts runes */
+        if (edit->clip.copy && text && text_end > text)
+            edit->clip.copy(edit->clip.userdata, text, (int)(text_end - text));
+        if (cut && !(flags & NK_EDIT_READ_ONLY)){
+            nk_textedit_cut(edit);
+            cursor_follow = nk_true;
+        }
+    }}
+
+    /* paste handler */
+    {int paste = nk_input_is_key_pressed(in, NK_KEY_PASTE);
+    if (paste && (flags & NK_EDIT_CLIPBOARD) && edit->clip.paste) {
+        edit->clip.paste(edit->clip.userdata, edit);
+        cursor_follow = nk_true;
+    }}
+
+    /* tab handler */
+    {int tab = nk_input_is_key_pressed(in, NK_KEY_TAB);
+    if (tab && (flags & NK_EDIT_ALLOW_TAB)) {
+        nk_textedit_text(edit, "    ", 4);
+        cursor_follow = nk_true;
+    }}
+    return cursor_follow;
+}
+/* Where the cursor and the selection are: in the text and, counted from its left top
+ * corner, in pixels. */
+struct nk_edit_places {
+    struct nk_vec2 text_size;
+    const char *cursor;
+    const char *select_begin;
+    const char *select_end;
+    struct nk_vec2 cursor_pos;
+    struct nk_vec2 select_begin_pos;
+    struct nk_vec2 select_end_pos;
+};
+NK_INTERN struct nk_vec2
+nk_edit_place(const struct nk_user_font *font, const char *row, int len, int line,
+    float row_height)
+{
+    int glyphs;
+    const char *remaining;
+    struct nk_vec2 offset;
+    struct nk_vec2 size = nk_text_calculate_text_bounds(font, row, len, row_height,
+        &remaining, &offset, &glyphs, NK_STOP_ON_NEW_LINE);
+    return nk_vec2(size.x, (float)line * row_height);
+}
+NK_INTERN struct nk_edit_places
+nk_edit_measure(const struct nk_text_edit *edit, const struct nk_user_font *font,
+    float row_height)
+{
+    struct nk_edit_places at;
+    const char *text = nk_str_get_const(&edit->string);
+    const int len = nk_str_len_char(&edit->string);
+    const nk_bool selected = edit->select_start != edit->select_end;
+    const int selection_begin = NK_MIN(edit->select_start, edit->select_end);
+    const int selection_end = NK_MAX(edit->select_start, edit->select_end);
+
+    float line_width = 0;
+    float glyph_width;
+    int glyph_len;
+    nk_rune unicode = 0;
+    int text_len = 0;
+    int glyphs = 0;
+    int row_begin = 0;
+    int line = 0;
+
+    nk_zero_struct(at);
+    if (!text || !len) return at;
+
+    glyph_len = nk_utf_decode(text, &unicode, len);
+    glyph_width = font->width(font->userdata, font->height, text, glyph_len);
+    while ((text_len < len) && glyph_len)
+    {
+        const char *row = text + row_begin;
+        const int before = text_len - row_begin;
+        if (!at.cursor && glyphs == edit->cursor) {
+            at.cursor_pos = nk_edit_place(font, row, before, line, row_height);
+            at.cursor = text + text_len;
+        }
+        if (!at.select_begin && selected && glyphs == selection_begin) {
+            at.select_begin_pos = nk_edit_place(font, row, before, line, row_height);
+            at.select_begin = text + text_len;
+        }
+        if (!at.select_end && selected && glyphs == selection_end) {
+            at.select_end_pos = nk_edit_place(font, row, before, line, row_height);
+            at.select_end = text + text_len;
+        }
+        if (unicode == '\n') {
+            at.text_size.x = NK_MAX(at.text_size.x, line_width);
+            line++;
+            line_width = 0;
+            text_len++;
+            row_begin = text_len;
+        } else {
+            text_len += glyph_len;
+            line_width += (float)glyph_width;
+        }
+        glyphs++;
+        glyph_len = nk_utf_decode(text + text_len, &unicode, len-text_len);
+        glyph_width = font->width(font->userdata, font->height, text+text_len, glyph_len);
+    }
+    at.text_size.y = (float)(line + 1) * row_height;
+
+    /* handle case when cursor is at end of text buffer */
+    if (!at.cursor && edit->cursor == edit->string.len)
+        at.cursor_pos = nk_vec2(line_width, at.text_size.y - row_height);
+    return at;
+}
+/* It only scrolls if the cursor leaves the visible area. */
+NK_INTERN void
+nk_edit_scroll_to(struct nk_text_edit *edit, struct nk_vec2 cursor_pos,
+    struct nk_rect area, nk_flags flags, float row_height)
+{
+    if (!(flags & NK_EDIT_NO_HORIZONTAL_SCROLL)) {
+        /* horizontal scroll */
+        const float scroll_increment = area.w * 0.25f;
+        if (cursor_pos.x < edit->scrollbar.x)
+            edit->scrollbar.x = (float)(int)NK_MAX(0.0f, cursor_pos.x - scroll_increment);
+        if (cursor_pos.x >= edit->scrollbar.x + area.w)
+            edit->scrollbar.x = (float)(int)NK_MAX(0.0f, cursor_pos.x - area.w + scroll_increment);
+    } else edit->scrollbar.x = 0;
+
+    if (flags & NK_EDIT_MULTILINE) {
+        /* vertical scroll: like horizontal, it only adjusts if the
+         * cursor leaves the visible area, and then only just enough
+         * to keep it visible */
+        if (cursor_pos.y < edit->scrollbar.y)
+            edit->scrollbar.y = NK_MAX(0.0f, cursor_pos.y);
+        if (cursor_pos.y > edit->scrollbar.y + area.h - row_height)
+            edit->scrollbar.y = edit->scrollbar.y + row_height;
+    } else edit->scrollbar.y = 0;
+}
+NK_INTERN void
+nk_edit_scrollbar(struct nk_text_edit *edit, struct nk_command_buffer *out,
+    struct nk_rect bounds, struct nk_rect area, float text_height, nk_bool is_hovered,
+    const struct nk_style_edit *style, struct nk_input *in, const struct nk_user_font *font)
+{
+    nk_flags ws;
+    struct nk_rect scroll;
+    float scroll_target;
+    float scroll_offset;
+    float scroll_step;
+    float scroll_inc;
+
+    scroll = area;
+    scroll.x = (bounds.x + bounds.w - style->border) - style->scrollbar_size.x;
+    scroll.w = style->scrollbar_size.x;
+
+    scroll_offset = edit->scrollbar.y;
+    scroll_step = scroll.h * 0.10f;
+    scroll_inc = scroll.h * 0.01f;
+    scroll_target = text_height;
+    edit->scrollbar.y = nk_do_scrollbarv(&ws, out, scroll, is_hovered,
+            scroll_offset, scroll_target, scroll_step, scroll_inc,
+            &style->scrollbar, in, font);
+    /* Eat mouse scroll if we're active */
+    if (is_hovered && in->mouse.scroll_delta.y) {
+        in->mouse.scroll_delta.y = 0;
+    }
+}
+struct nk_edit_colors {
+    struct nk_color background, text;
+    struct nk_color select_background, select_text;
+    struct nk_color cursor, cursor_text;
+};
+NK_INTERN struct nk_edit_colors
+nk_edit_get_colors(const struct nk_style_edit *style, nk_flags state)
+{
+    struct nk_edit_colors colors;
+    const struct nk_style_item *background;
+    if (state & (NK_WIDGET_STATE_ACTIVED|NK_WIDGET_STATE_HOVER)) {
+        const nk_bool active = (state & NK_WIDGET_STATE_ACTIVED) != 0;
+        background = active ? &style->active : &style->hover;
+        colors.text = active ? style->text_active : style->text_hover;
+        colors.select_text = style->selected_text_hover;
+        colors.select_background = style->selected_hover;
+        colors.cursor = style->cursor_hover;
+        colors.cursor_text = style->cursor_text_hover;
+    } else {
+        background = &style->normal;
+        colors.text = style->text_normal;
+        colors.select_text = style->selected_text_normal;
+        colors.select_background = style->selected_normal;
+        colors.cursor = style->cursor_normal;
+        colors.cursor_text = style->cursor_text_normal;
+    }
+    if (background->type == NK_STYLE_ITEM_IMAGE)
+        colors.background = nk_rgba(0,0,0,0);
+    else colors.background = background->data.color;
+    return colors;
+}
+/* The text, what is selected in it, and the cursor. */
+NK_INTERN void
+nk_edit_draw_active(struct nk_command_buffer *out, const struct nk_style_edit *style,
+    struct nk_edit_colors colors, const struct nk_text_edit *edit,
+    const struct nk_edit_places *at, struct nk_rect area, float row_height,
+    const struct nk_user_font *font)
+{
+    const char *select_end = at->select_end;
+    const int selection_begin = NK_MIN(edit->select_start, edit->select_end);
+    const int selection_end = NK_MAX(edit->select_start, edit->select_end);
+
+    colors.cursor = nk_rgb_factor(colors.cursor, style->color_factor);
+    colors.cursor_text = nk_rgb_factor(colors.cursor_text, style->color_factor);
+
+    if (edit->select_start == edit->select_end) {
+        /* no selection so just draw the complete text */
+        const char *begin = nk_str_get_const(&edit->string);
+        int l = nk_str_len_char(&edit->string);
+        nk_edit_draw_text(out, style, area.x - edit->scrollbar.x,
+            area.y - edit->scrollbar.y, 0, begin, l, row_height, font,
+            colors.background, colors.text, nk_false);
+    } else {
+        /* edit has selection so draw 1-3 text chunks */
+        if (edit->select_start != edit->select_end && selection_begin > 0){
+            /* draw unselected text before selection */
+            const char *begin = nk_str_get_const(&edit->string);
+            NK_ASSERT(at->select_begin);
+            nk_edit_draw_text(out, style, area.x - edit->scrollbar.x,
+                area.y - edit->scrollbar.y, 0, begin, (int)(at->select_begin - begin),
+                row_height, font, colors.background, colors.text, nk_false);
+        }
+        if (edit->select_start != edit->select_end) {
+            /* draw selected text */
+            NK_ASSERT(at->select_begin);
+            if (!select_end) {
+                const char *begin = nk_str_get_const(&edit->string);
+                select_end = begin + nk_str_len_char(&edit->string);
+            }
+            nk_edit_draw_text(out, style,
+                area.x - edit->scrollbar.x,
+                area.y + at->select_begin_pos.y - edit->scrollbar.y,
+                at->select_begin_pos.x,
+                at->select_begin, (int)(select_end - at->select_begin),
+                row_height, font, colors.select_background, colors.select_text, nk_true);
+        }
+        if ((edit->select_start != edit->select_end &&
+            selection_end < edit->string.len))
+        {
+            /* draw unselected text after selected text */
+            const char *begin = select_end;
+            const char *end = nk_str_get_const(&edit->string) +
+                                nk_str_len_char(&edit->string);
+            NK_ASSERT(select_end);
+            nk_edit_draw_text(out, style,
+                area.x - edit->scrollbar.x,
+                area.y + at->select_end_pos.y - edit->scrollbar.y,
+                at->select_end_pos.x,
+                begin, (int)(end - begin), row_height, font,
+                colors.background, colors.text, nk_true);
+        }
+    }
+
+    /* cursor */
+    if (edit->select_start == edit->select_end)
+    {
+        if (edit->cursor >= nk_str_len(&edit->string) ||
+            (at->cursor && *at->cursor == '\n')) {
+            /* draw cursor at end of line */
+            struct nk_rect cursor;
+            cursor.w = style->cursor_size;
+            cursor.h = font->height;
+            cursor.x = area.x + at->cursor_pos.x - edit->scrollbar.x;
+            cursor.y = area.y + at->cursor_pos.y + row_height/2.0f - cursor.h/2.0f;
+            cursor.y -= edit->scrollbar.y;
+            nk_fill_rect(out, cursor, 0, colors.cursor);
+        } else {
+            /* draw cursor inside text */
+            int glyph_len;
+            struct nk_rect label;
+            struct nk_text txt;
+
+            nk_rune unicode;
+            NK_ASSERT(at->cursor);
+            glyph_len = nk_utf_decode(at->cursor, &unicode, 4);
+
+            label.x = area.x + at->cursor_pos.x - edit->scrollbar.x;
+            label.y = area.y + at->cursor_pos.y - edit->scrollbar.y;
+            label.w = font->width(font->userdata, font->height, at->cursor, glyph_len);
+            label.h = row_height;
+
+            txt.padding = nk_vec2(0,0);
+            txt.background = colors.cursor;
+            txt.text = colors.cursor_text;
+            nk_fill_rect(out, label, 0, colors.cursor);
+            nk_widget_text(out, label, at->cursor, glyph_len, &txt, NK_TEXT_LEFT, font);
+        }
+    }
+}
 NK_LIB nk_flags
 nk_do_edit(nk_flags *state, struct nk_command_buffer *out,
     struct nk_rect bounds, nk_flags flags, nk_plugin_filter filter,
@@ -32830,9 +37149,9 @@ nk_do_edit(nk_flags *state, struct nk_command_buffer *out,
     nk_flags ret = 0;
     float row_height;
     char prev_state = 0;
-    char is_hovered = 0;
-    char select_all = 0;
-    char cursor_follow = 0;
+    nk_bool is_hovered = nk_false;
+    nk_bool select_all = nk_false;
+    nk_bool cursor_follow = nk_false;
     struct nk_rect old_clip;
     struct nk_rect clip;
 
@@ -32889,94 +37208,9 @@ nk_do_edit(nk_flags *state, struct nk_command_buffer *out,
     /* handle user input */
     if (edit->active && in)
     {
-        int shift_mod = in->keyboard.keys[NK_KEY_SHIFT].down;
-        const float mouse_x = (in->mouse.pos.x - area.x) + edit->scrollbar.x;
-        const float mouse_y = (in->mouse.pos.y - area.y) + edit->scrollbar.y;
-
-        /* mouse click handler */
-        is_hovered = (char)nk_input_is_mouse_hovering_rect(in, area);
-        if (select_all) {
-            nk_textedit_select_all(edit);
-        } else if (is_hovered && nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT)) {
-            nk_textedit_click(edit, mouse_x, mouse_y, font, row_height);
-        } else if (is_hovered && in->mouse.buttons[NK_BUTTON_LEFT].down &&
-            nk_input_is_mouse_moved(in)) {
-            nk_textedit_drag(edit, mouse_x, mouse_y, font, row_height);
-            cursor_follow = nk_true;
-        } else if (is_hovered && nk_input_is_mouse_pressed(in, NK_BUTTON_RIGHT)) {
-            nk_textedit_key(edit, NK_KEY_TEXT_WORD_LEFT, nk_false, font, row_height);
-            nk_textedit_key(edit, NK_KEY_TEXT_WORD_RIGHT, nk_true, font, row_height);
-            cursor_follow = nk_true;
-        }
-
-        {int i; /* keyboard input */
-        int old_mode = edit->mode;
-        for (i = 0; i < NK_KEY_MAX; ++i) {
-            if (i == NK_KEY_ENTER || i == NK_KEY_TAB) continue; /* special case */
-            if (nk_input_is_key_pressed(in, (enum nk_keys)i)) {
-                nk_textedit_key(edit, (enum nk_keys)i, shift_mod, font, row_height);
-                cursor_follow = nk_true;
-            }
-        }
-        if (old_mode != edit->mode) {
-            in->keyboard.text_len = 0;
-        }}
-
-        /* text input */
-        edit->filter = filter;
-        if (in->keyboard.text_len) {
-            nk_textedit_text(edit, in->keyboard.text, in->keyboard.text_len);
-            cursor_follow = nk_true;
-            in->keyboard.text_len = 0;
-        }
-
-        /* enter key handler */
-        if (nk_input_is_key_pressed(in, NK_KEY_ENTER)) {
-            cursor_follow = nk_true;
-            if (flags & NK_EDIT_CTRL_ENTER_NEWLINE && shift_mod)
-                nk_textedit_text(edit, "\n", 1);
-            else if (flags & NK_EDIT_SIG_ENTER)
-                ret |= NK_EDIT_COMMITTED;
-            else nk_textedit_text(edit, "\n", 1);
-        }
-
-        /* cut & copy handler */
-        {int copy= nk_input_is_key_pressed(in, NK_KEY_COPY);
-        int cut = nk_input_is_key_pressed(in, NK_KEY_CUT);
-        if ((copy || cut) && (flags & NK_EDIT_CLIPBOARD))
-        {
-            int glyph_len;
-            nk_rune unicode;
-            const char *text, *text_end;
-            int b = edit->select_start;
-            int e = edit->select_end;
-
-            int begin = NK_MIN(b, e);
-            int end = NK_MAX(b, e);
-            text = nk_str_at_const(&edit->string, begin, &unicode, &glyph_len);
-            text_end = nk_str_at_const(&edit->string, end, &unicode, &glyph_len);
-            /* the clipboard counts bytes, a selection counts runes */
-            if (edit->clip.copy && text && text_end > text)
-                edit->clip.copy(edit->clip.userdata, text, (int)(text_end - text));
-            if (cut && !(flags & NK_EDIT_READ_ONLY)){
-                nk_textedit_cut(edit);
-                cursor_follow = nk_true;
-            }
-        }}
-
-        /* paste handler */
-        {int paste = nk_input_is_key_pressed(in, NK_KEY_PASTE);
-        if (paste && (flags & NK_EDIT_CLIPBOARD) && edit->clip.paste) {
-            edit->clip.paste(edit->clip.userdata, edit);
-            cursor_follow = nk_true;
-        }}
-
-        /* tab handler */
-        {int tab = nk_input_is_key_pressed(in, NK_KEY_TAB);
-        if (tab && (flags & NK_EDIT_ALLOW_TAB)) {
-            nk_textedit_text(edit, "    ", 4);
-            cursor_follow = nk_true;
-        }}
+        is_hovered = nk_input_is_mouse_hovering_rect(in, area);
+        cursor_follow = nk_edit_input(edit, in, area, is_hovered, select_all, flags,
+            filter, font, row_height, &ret);
     }
 
     /* set widget state */
@@ -32988,9 +37222,6 @@ nk_do_edit(nk_flags *state, struct nk_command_buffer *out,
         *state |= NK_WIDGET_STATE_HOVERED;
 
     /* DRAW EDIT */
-    {const char *text = nk_str_get_const(&edit->string);
-    int len = nk_str_len_char(&edit->string);
-
     {/* select background colors/images  */
     const struct nk_style_item *background;
     if (*state & NK_WIDGET_STATE_ACTIVED)
@@ -33017,336 +37248,42 @@ nk_do_edit(nk_flags *state, struct nk_command_buffer *out,
     area.w = NK_MAX(0, area.w - style->cursor_size);
     if (edit->active)
     {
-        int total_lines = 1;
-        struct nk_vec2 text_size = nk_vec2(0,0);
+        const struct nk_edit_places at = nk_edit_measure(edit, font, row_height);
+        if (cursor_follow)
+            nk_edit_scroll_to(edit, at.cursor_pos, area, flags, row_height);
+        if (flags & NK_EDIT_MULTILINE)
+            nk_edit_scrollbar(edit, out, bounds, area, at.text_size.y, is_hovered,
+                style, in, font);
+        edit->caret = nk_rect(area.x + at.cursor_pos.x - edit->scrollbar.x,
+            area.y + at.cursor_pos.y - edit->scrollbar.y, style->cursor_size, row_height);
 
-        /* text pointer positions */
-        const char *cursor_ptr = 0;
-        const char *select_begin_ptr = 0;
-        const char *select_end_ptr = 0;
-
-        /* 2D pixel positions */
-        struct nk_vec2 cursor_pos = nk_vec2(0,0);
-        struct nk_vec2 selection_offset_start = nk_vec2(0,0);
-        struct nk_vec2 selection_offset_end = nk_vec2(0,0);
-
-        int selection_begin = NK_MIN(edit->select_start, edit->select_end);
-        int selection_end = NK_MAX(edit->select_start, edit->select_end);
-
-        /* calculate total line count + total space + cursor/selection position */
-        float line_width = 0.0f;
-        if (text && len)
-        {
-            /* utf8 encoding */
-            float glyph_width;
-            int glyph_len = 0;
-            nk_rune unicode = 0;
-            int text_len = 0;
-            int glyphs = 0;
-            int row_begin = 0;
-
-            glyph_len = nk_utf_decode(text, &unicode, len);
-            glyph_width = font->width(font->userdata, font->height, text, glyph_len);
-            line_width = 0;
-
-            /* iterate all lines */
-            while ((text_len < len) && glyph_len)
-            {
-                /* set cursor 2D position and line */
-                if (!cursor_ptr && glyphs == edit->cursor)
-                {
-                    int glyph_offset;
-                    struct nk_vec2 out_offset;
-                    struct nk_vec2 row_size;
-                    const char *remaining;
-
-                    /* calculate 2d position */
-                    cursor_pos.y = (float)(total_lines-1) * row_height;
-                    row_size = nk_text_calculate_text_bounds(font, text+row_begin,
-                                text_len-row_begin, row_height, &remaining,
-                                &out_offset, &glyph_offset, NK_STOP_ON_NEW_LINE);
-                    cursor_pos.x = row_size.x;
-                    cursor_ptr = text + text_len;
-                }
-
-                /* set start selection 2D position and line */
-                if (!select_begin_ptr && edit->select_start != edit->select_end &&
-                    glyphs == selection_begin)
-                {
-                    int glyph_offset;
-                    struct nk_vec2 out_offset;
-                    struct nk_vec2 row_size;
-                    const char *remaining;
-
-                    /* calculate 2d position */
-                    selection_offset_start.y = (float)(NK_MAX(total_lines-1,0)) * row_height;
-                    row_size = nk_text_calculate_text_bounds(font, text+row_begin,
-                                text_len-row_begin, row_height, &remaining,
-                                &out_offset, &glyph_offset, NK_STOP_ON_NEW_LINE);
-                    selection_offset_start.x = row_size.x;
-                    select_begin_ptr = text + text_len;
-                }
-
-                /* set end selection 2D position and line */
-                if (!select_end_ptr && edit->select_start != edit->select_end &&
-                    glyphs == selection_end)
-                {
-                    int glyph_offset;
-                    struct nk_vec2 out_offset;
-                    struct nk_vec2 row_size;
-                    const char *remaining;
-
-                    /* calculate 2d position */
-                    selection_offset_end.y = (float)(total_lines-1) * row_height;
-                    row_size = nk_text_calculate_text_bounds(font, text+row_begin,
-                                text_len-row_begin, row_height, &remaining,
-                                &out_offset, &glyph_offset, NK_STOP_ON_NEW_LINE);
-                    selection_offset_end.x = row_size.x;
-                    select_end_ptr = text + text_len;
-                }
-                if (unicode == '\n') {
-                    text_size.x = NK_MAX(text_size.x, line_width);
-                    total_lines++;
-                    line_width = 0;
-                    text_len++;
-                    glyphs++;
-                    row_begin = text_len;
-                    glyph_len = nk_utf_decode(text + text_len, &unicode, len-text_len);
-                    glyph_width = font->width(font->userdata, font->height, text+text_len, glyph_len);
-                    continue;
-                }
-
-                glyphs++;
-                text_len += glyph_len;
-                line_width += (float)glyph_width;
-
-                glyph_len = nk_utf_decode(text + text_len, &unicode, len-text_len);
-                glyph_width = font->width(font->userdata, font->height,
-                    text+text_len, glyph_len);
-                continue;
-            }
-            text_size.y = (float)total_lines * row_height;
-
-            /* handle case when cursor is at end of text buffer */
-            if (!cursor_ptr && edit->cursor == edit->string.len) {
-                cursor_pos.x = line_width;
-                cursor_pos.y = text_size.y - row_height;
-            }
-        }
-        {
-            /* scrollbar */
-            if (cursor_follow)
-            {
-                /* update scrollbar to follow cursor */
-                if (!(flags & NK_EDIT_NO_HORIZONTAL_SCROLL)) {
-                    /* horizontal scroll */
-                    const float scroll_increment = area.w * 0.25f;
-                    if (cursor_pos.x < edit->scrollbar.x)
-                        edit->scrollbar.x = (float)(int)NK_MAX(0.0f, cursor_pos.x - scroll_increment);
-                    if (cursor_pos.x >= edit->scrollbar.x + area.w)
-                        edit->scrollbar.x = (float)(int)NK_MAX(0.0f, cursor_pos.x - area.w + scroll_increment);
-                } else edit->scrollbar.x = 0;
-
-                if (flags & NK_EDIT_MULTILINE) {
-                    /* vertical scroll: like horizontal, it only adjusts if the
-                     * cursor leaves the visible area, and then only just enough
-                     * to keep it visible */
-                    if (cursor_pos.y < edit->scrollbar.y)
-                        edit->scrollbar.y = NK_MAX(0.0f, cursor_pos.y);
-                    if (cursor_pos.y > edit->scrollbar.y + area.h - row_height)
-                        edit->scrollbar.y = edit->scrollbar.y + row_height;
-                } else edit->scrollbar.y = 0;
-            }
-
-            /* scrollbar widget */
-            if (flags & NK_EDIT_MULTILINE)
-            {
-                nk_flags ws;
-                struct nk_rect scroll;
-                float scroll_target;
-                float scroll_offset;
-                float scroll_step;
-                float scroll_inc;
-
-                scroll = area;
-                scroll.x = (bounds.x + bounds.w - style->border) - style->scrollbar_size.x;
-                scroll.w = style->scrollbar_size.x;
-
-                scroll_offset = edit->scrollbar.y;
-                scroll_step = scroll.h * 0.10f;
-                scroll_inc = scroll.h * 0.01f;
-                scroll_target = text_size.y;
-                edit->scrollbar.y = nk_do_scrollbarv(&ws, out, scroll, is_hovered,
-                        scroll_offset, scroll_target, scroll_step, scroll_inc,
-                        &style->scrollbar, in, font);
-                /* Eat mouse scroll if we're active */
-                if (is_hovered && in->mouse.scroll_delta.y) {
-                    in->mouse.scroll_delta.y = 0;
-                }
-            }
-        }
-
-        edit->caret = nk_rect(area.x + cursor_pos.x - edit->scrollbar.x,
-            area.y + cursor_pos.y - edit->scrollbar.y, style->cursor_size, row_height);
-
-        /* draw text */
-        {struct nk_color background_color;
-        struct nk_color text_color;
-        struct nk_color sel_background_color;
-        struct nk_color sel_text_color;
-        struct nk_color cursor_color;
-        struct nk_color cursor_text_color;
-        const struct nk_style_item *background;
         nk_push_scissor(out, clip);
-
-        /* select correct colors to draw */
-        if (*state & NK_WIDGET_STATE_ACTIVED) {
-            background = &style->active;
-            text_color = style->text_active;
-            sel_text_color = style->selected_text_hover;
-            sel_background_color = style->selected_hover;
-            cursor_color = style->cursor_hover;
-            cursor_text_color = style->cursor_text_hover;
-        } else if (*state & NK_WIDGET_STATE_HOVER) {
-            background = &style->hover;
-            text_color = style->text_hover;
-            sel_text_color = style->selected_text_hover;
-            sel_background_color = style->selected_hover;
-            cursor_text_color = style->cursor_text_hover;
-            cursor_color = style->cursor_hover;
-        } else {
-            background = &style->normal;
-            text_color = style->text_normal;
-            sel_text_color = style->selected_text_normal;
-            sel_background_color = style->selected_normal;
-            cursor_color = style->cursor_normal;
-            cursor_text_color = style->cursor_text_normal;
-        }
-        if (background->type == NK_STYLE_ITEM_IMAGE)
-            background_color = nk_rgba(0,0,0,0);
-        else
-            background_color = background->data.color;
-
-        cursor_color = nk_rgb_factor(cursor_color, style->color_factor);
-        cursor_text_color = nk_rgb_factor(cursor_text_color, style->color_factor);
-
-        if (edit->select_start == edit->select_end) {
-            /* no selection so just draw the complete text */
-            const char *begin = nk_str_get_const(&edit->string);
-            int l = nk_str_len_char(&edit->string);
-            nk_edit_draw_text(out, style, area.x - edit->scrollbar.x,
-                area.y - edit->scrollbar.y, 0, begin, l, row_height, font,
-                background_color, text_color, nk_false);
-        } else {
-            /* edit has selection so draw 1-3 text chunks */
-            if (edit->select_start != edit->select_end && selection_begin > 0){
-                /* draw unselected text before selection */
-                const char *begin = nk_str_get_const(&edit->string);
-                NK_ASSERT(select_begin_ptr);
-                nk_edit_draw_text(out, style, area.x - edit->scrollbar.x,
-                    area.y - edit->scrollbar.y, 0, begin, (int)(select_begin_ptr - begin),
-                    row_height, font, background_color, text_color, nk_false);
-            }
-            if (edit->select_start != edit->select_end) {
-                /* draw selected text */
-                NK_ASSERT(select_begin_ptr);
-                if (!select_end_ptr) {
-                    const char *begin = nk_str_get_const(&edit->string);
-                    select_end_ptr = begin + nk_str_len_char(&edit->string);
-                }
-                nk_edit_draw_text(out, style,
-                    area.x - edit->scrollbar.x,
-                    area.y + selection_offset_start.y - edit->scrollbar.y,
-                    selection_offset_start.x,
-                    select_begin_ptr, (int)(select_end_ptr - select_begin_ptr),
-                    row_height, font, sel_background_color, sel_text_color, nk_true);
-            }
-            if ((edit->select_start != edit->select_end &&
-                selection_end < edit->string.len))
-            {
-                /* draw unselected text after selected text */
-                const char *begin = select_end_ptr;
-                const char *end = nk_str_get_const(&edit->string) +
-                                    nk_str_len_char(&edit->string);
-                NK_ASSERT(select_end_ptr);
-                nk_edit_draw_text(out, style,
-                    area.x - edit->scrollbar.x,
-                    area.y + selection_offset_end.y - edit->scrollbar.y,
-                    selection_offset_end.x,
-                    begin, (int)(end - begin), row_height, font,
-                    background_color, text_color, nk_true);
-            }
-        }
-
-        /* cursor */
-        if (edit->select_start == edit->select_end)
-        {
-            if (edit->cursor >= nk_str_len(&edit->string) ||
-                (cursor_ptr && *cursor_ptr == '\n')) {
-                /* draw cursor at end of line */
-                struct nk_rect cursor;
-                cursor.w = style->cursor_size;
-                cursor.h = font->height;
-                cursor.x = area.x + cursor_pos.x - edit->scrollbar.x;
-                cursor.y = area.y + cursor_pos.y + row_height/2.0f - cursor.h/2.0f;
-                cursor.y -= edit->scrollbar.y;
-                nk_fill_rect(out, cursor, 0, cursor_color);
-            } else {
-                /* draw cursor inside text */
-                int glyph_len;
-                struct nk_rect label;
-                struct nk_text txt;
-
-                nk_rune unicode;
-                NK_ASSERT(cursor_ptr);
-                glyph_len = nk_utf_decode(cursor_ptr, &unicode, 4);
-
-                label.x = area.x + cursor_pos.x - edit->scrollbar.x;
-                label.y = area.y + cursor_pos.y - edit->scrollbar.y;
-                label.w = font->width(font->userdata, font->height, cursor_ptr, glyph_len);
-                label.h = row_height;
-
-                txt.padding = nk_vec2(0,0);
-                txt.background = cursor_color;;
-                txt.text = cursor_text_color;
-                nk_fill_rect(out, label, 0, cursor_color);
-                nk_widget_text(out, label, cursor_ptr, glyph_len, &txt, NK_TEXT_LEFT, font);
-            }
-        }}
+        nk_edit_draw_active(out, style, nk_edit_get_colors(style, *state), edit, &at,
+            area, row_height, font);
     } else {
         /* not active so just draw text */
         int l = nk_str_len_char(&edit->string);
         const char *begin = nk_str_get_const(&edit->string);
 
-        const struct nk_style_item *background;
-        struct nk_color background_color;
-        struct nk_color text_color;
+        struct nk_edit_colors colors = nk_edit_get_colors(style, *state);
         nk_push_scissor(out, clip);
-        if (*state & NK_WIDGET_STATE_ACTIVED) {
-            background = &style->active;
-            text_color = style->text_active;
-        } else if (*state & NK_WIDGET_STATE_HOVER) {
-            background = &style->hover;
-            text_color = style->text_hover;
-        } else {
-            background = &style->normal;
-            text_color = style->text_normal;
-        }
-        if (background->type == NK_STYLE_ITEM_IMAGE)
-            background_color = nk_rgba(0,0,0,0);
-        else
-            background_color = background->data.color;
-
-        background_color = nk_rgb_factor(background_color, style->color_factor);
-        text_color = nk_rgb_factor(text_color, style->color_factor);
+        colors.background = nk_rgb_factor(colors.background, style->color_factor);
+        colors.text = nk_rgb_factor(colors.text, style->color_factor);
 
         nk_edit_draw_text(out, style, area.x - edit->scrollbar.x,
             area.y - edit->scrollbar.y, 0, begin, l, row_height, font,
-            background_color, text_color, nk_false);
+            colors.background, colors.text, nk_false);
     }
-    nk_push_scissor(out, old_clip);}
+    nk_push_scissor(out, old_clip);
     return ret;
 }
+
+
+/* ===============================================================
+ *
+ *                          TEXT FIELDS
+ *
+ * ===============================================================*/
 NK_API void
 nk_edit_focus(struct nk_context *ctx, nk_flags flags)
 {
@@ -33518,23 +37455,38 @@ nk_edit_buffer(struct nk_context *ctx, nk_flags flags,
     if (place.begins) nk_textedit_select_all(edit);
     return nk_edit_run(ctx, flags, edit, filter, &place);
 }
+/* To see whether the text has changed. */
+NK_INTERN nk_hash
+nk_edit_hash(const struct nk_text_edit *edit)
+{
+    const int len = nk_str_len_char(&edit->string);
+    return len ? nk_murmur_hash(nk_str_get_const(&edit->string), len, 1) : 0;
+}
 NK_INTERN nk_flags
 nk_edit_run(struct nk_context *ctx, nk_flags flags,
     struct nk_text_edit *edit, nk_plugin_filter filter, const struct nk_edit_place *p)
 {
+    const nk_flags keeps_enter = NK_EDIT_MULTILINE | NK_EDIT_SIG_ENTER;
     struct nk_window *win = ctx->current;
     struct nk_style *style = &ctx->style;
     struct nk_input *in;
     nk_flags ret_flags = 0;
     unsigned char prev_state;
+    const nk_bool here = nk_focus_root(win) == ctx->active;
+    nk_bool changes, confirmed;
+    nk_hash old;
 
     if (p->active && !p->leaves) {
         /* also while it is scrolled away: the letters are not for others */
         ctx->typing_found = nk_true;
         if (flags & NK_EDIT_ALLOW_TAB) ctx->keeps_tab_found = nk_true;
+        if (flags & keeps_enter) ctx->keeps_enter_found = nk_true;
     }
     if (p->leaves) win->edit.active = nk_false;
-    if (!p->state) return 0;
+    if (!p->state) {
+        nk_edit_watch(ctx, nk_false, here && p->active && !p->leaves);
+        return 0;
+    }
     if (p->state == NK_WIDGET_DISABLED)
         flags |= NK_EDIT_READ_ONLY;
     in = (win->layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
@@ -33557,10 +37509,21 @@ nk_edit_run(struct nk_context *ctx, nk_flags flags,
     prev_state = (unsigned char)edit->active;
     in = (flags & NK_EDIT_READ_ONLY) ? 0: in;
     if (p->begins || p->leaves) in = 0; /* that key was not for the text */
+    /* a long text is not looked through while nobody can change it */
+    changes = in && (edit->active || nk_input_is_mouse_pressed(in, NK_BUTTON_LEFT));
+    old = changes ? nk_edit_hash(edit) : 0;
     ret_flags = nk_do_edit(&ctx->last_widget_state, &win->buffer, p->bounds, flags,
                     filter, edit, &style->edit, in, style->font);
 
-    if (edit->active && in) ctx->typing_found = nk_true;
+    confirmed = (ret_flags & NK_EDIT_COMMITTED) ||
+        (in && !(flags & NK_EDIT_MULTILINE) && nk_input_is_key_pressed(in, NK_KEY_ENTER));
+    nk_edit_watch(ctx, changes && old != nk_edit_hash(edit),
+        here && edit->active && !confirmed);
+
+    if (edit->active && in) {
+        ctx->typing_found = nk_true;
+        if (flags & keeps_enter) ctx->keeps_enter_found = nk_true;
+    }
     if (edit->active && prev_state && in) nk_edit_compose(ctx, edit, p->bounds);
     if (p->begins) ret_flags |= NK_EDIT_ACTIVATED;
     if (p->leaves) ret_flags |= NK_EDIT_DEACTIVATED;
@@ -33659,6 +37622,8 @@ nk_drag_behavior(nk_flags *state, const struct nk_input *in,
         switch (variant->kind) {
         default: break;
         case NK_PROPERTY_INT:
+            delta += variant->rest; /* a slow mouse moves less than one per frame */
+            variant->rest = delta - (float)(int)delta;
             variant->value.i = variant->value.i + (int)delta;
             variant->value.i = NK_CLAMP(variant->min_value.i, variant->value.i, variant->max_value.i);
             break;
@@ -33930,6 +37895,7 @@ nk_property_variant_int(int value, int min_value, int max_value, int step)
     result.min_value.i = min_value;
     result.max_value.i = max_value;
     result.step.i = step;
+    result.rest = 0;
     return result;
 }
 NK_LIB struct nk_property_variant
@@ -33941,6 +37907,7 @@ nk_property_variant_float(float value, float min_value, float max_value, float s
     result.min_value.f = min_value;
     result.max_value.f = max_value;
     result.step.f = step;
+    result.rest = 0;
     return result;
 }
 NK_LIB struct nk_property_variant
@@ -33953,7 +37920,15 @@ nk_property_variant_double(double value, double min_value, double max_value,
     result.min_value.d = min_value;
     result.max_value.d = max_value;
     result.step.d = step;
+    result.rest = 0;
     return result;
+}
+NK_INTERN nk_bool
+nk_property_is_equal(enum nk_property_kind kind, union nk_property a, union nk_property b)
+{
+    if (kind == NK_PROPERTY_INT) return a.i == b.i;
+    if (kind == NK_PROPERTY_FLOAT) return a.f == b.f;
+    return a.d == b.d;
 }
 NK_LIB void
 nk_property(struct nk_context *ctx, const char *name, struct nk_property_variant *variant,
@@ -33963,6 +37938,7 @@ nk_property(struct nk_context *ctx, const char *name, struct nk_property_variant
     struct nk_panel *layout;
     struct nk_input *in;
     const struct nk_style *style;
+    const union nk_property old_value = variant->value;
 
     struct nk_rect bounds;
     enum nk_widget_layout_states s;
@@ -34002,7 +37978,10 @@ nk_property(struct nk_context *ctx, const char *name, struct nk_property_variant
     was_hot = nk_item_find(&win->property.prev_item, hash);
     hot = nk_item_find(&win->property.item, hash) && win->property.active;
 
-    if (!s) return;
+    if (!s) {
+        nk_edit_watch_mouse(ctx, nk_false, bounds);
+        return;
+    }
     if (name[0] == '#') name++; /* means that the name is not shown */
 
     /* check if property is previously hot */
@@ -34049,15 +38028,18 @@ nk_property(struct nk_context *ctx, const char *name, struct nk_property_variant
     in = ((s == NK_WIDGET_ROM && !win->property.active && !begin) ||
         layout->flags & NK_WINDOW_ROM || s == NK_WIDGET_DISABLED) ? 0 : &ctx->input;
     if (begin && in) *state = NK_PROPERTY_BEGIN;
+    variant->rest = *state == NK_PROPERTY_DRAG ? win->property.drag_rest : 0;
     nk_do_property(&ctx->last_widget_state, &win->buffer, bounds, name,
         variant, inc_per_pixel, buffer, len, state, cursor, select_begin,
         select_end, &style->property, filter, in, style->font, &ctx->text_edit,
         ctx->button_behavior);
+    if (*state == NK_PROPERTY_DRAG) win->property.drag_rest = variant->rest;
     if (begin && in) { /* the first letter replaces the old number */
         *select_begin = 0;
         *select_end = *len;
     }
-    if (in && *state == NK_PROPERTY_EDIT) ctx->typing_found = nk_true;
+    if (in && *state == NK_PROPERTY_EDIT)
+        ctx->typing_found = ctx->keeps_enter_found = nk_true;
 
     if (in && *state != NK_PROPERTY_DEFAULT && !hot) {
         /* another property was active */
@@ -34092,6 +38074,9 @@ nk_property(struct nk_context *ctx, const char *name, struct nk_property_variant
         win->property.select_end = 0;
         win->property.active = 0;
     }
+    /* typing changes the value only in the end */
+    nk_edit_watch_mouse(ctx, !nk_property_is_equal(variant->kind, old_value,
+        variant->value), bounds);
 }
 NK_API nk_bool
 nk_property_int(struct nk_context *ctx, const char *name,
@@ -34750,6 +38735,7 @@ nk_color_pick(struct nk_context * ctx, struct nk_colorf *color,
 
     enum nk_widget_layout_states state;
     struct nk_rect bounds;
+    struct nk_colorf old;
     nk_bool changed;
 
     NK_ASSERT(ctx);
@@ -34763,11 +38749,18 @@ nk_color_pick(struct nk_context * ctx, struct nk_colorf *color,
     config = &ctx->style;
     layout = win->layout;
     state = nk_widget(&bounds, ctx);
+    old = *color;
     changed = nk_color_picker_focus(ctx, color, fmt, bounds, state);
-    if (!state) return changed;
+    if (!state) {
+        nk_edit_watch_mouse(ctx, changed, bounds);
+        return changed;
+    }
     in = (state == NK_WIDGET_ROM || state == NK_WIDGET_DISABLED || layout->flags & NK_WINDOW_ROM) ? 0 : &ctx->input;
-    return nk_do_color_picker(&ctx->last_widget_state, &win->buffer, color, fmt, bounds,
-                nk_vec2(0,0), in, config->font) || changed;
+    if (nk_do_color_picker(&ctx->last_widget_state, &win->buffer, color, fmt, bounds,
+            nk_vec2(0,0), in, config->font)) changed = nk_true;
+    nk_edit_watch_mouse(ctx, changed && (old.r != color->r || old.g != color->g ||
+        old.b != color->b || old.a != color->a), bounds);
+    return changed;
 }
 NK_API struct nk_colorf
 nk_color_picker(struct nk_context *ctx, struct nk_colorf color,
@@ -34778,15 +38771,16 @@ nk_color_picker(struct nk_context *ctx, struct nk_colorf color,
 }
 
 
-/* ==============================================================
+/* ===============================================================
  *
  *                          COMBO
  *
+ * Opens the list; its button shows a text or a color.
  * ===============================================================*/
 /* Outer popup height that fits `count` rows: each row is item_height plus
  * trailing spacing, plus combo top padding and the border nk_panel_begin
  * subtracts. Combos always get NK_WINDOW_BORDER from nk_nonblock_begin. */
-NK_INTERN float
+NK_LIB float
 nk_combo_calc_max_height(const struct nk_context *ctx, int count, int item_height)
 {
     struct nk_vec2 spacing;
@@ -34799,7 +38793,7 @@ nk_combo_calc_max_height(const struct nk_context *ctx, int count, int item_heigh
         + padding.y
         + 2.0f * ctx->style.window.combo_border;
 }
-NK_INTERN nk_bool
+NK_LIB nk_bool
 nk_combo_begin(struct nk_context *ctx, struct nk_window *win,
     struct nk_vec2 size, nk_bool is_clicked, struct nk_rect header)
 {
@@ -35055,6 +39049,14 @@ nk_combo_begin_color(struct nk_context *ctx, struct nk_color color, struct nk_ve
     }
     return nk_combo_begin(ctx, win, size, is_clicked, header);
 }
+
+
+/* ===============================================================
+ *
+ *                          COMBO WITH A PICTURE
+ *
+ * Its button shows a symbol or an image, also beside a text.
+ * ===============================================================*/
 NK_API nk_bool
 nk_combo_begin_symbol(struct nk_context *ctx, enum nk_symbol_type symbol, struct nk_vec2 size)
 {
@@ -35476,6 +39478,14 @@ nk_combo_begin_image_label(struct nk_context *ctx,
 {
     return nk_combo_begin_image_text(ctx, selected, nk_strlen(selected), img, size);
 }
+
+
+/* ===============================================================
+ *
+ *                          LIST OF A COMBO
+ *
+ * The rows, and whole lists made from texts of the program.
+ * ===============================================================*/
 NK_API nk_bool
 nk_combo_item_text(struct nk_context *ctx, const char *text, int len,nk_flags align)
 {
@@ -35530,6 +39540,7 @@ NK_API int
 nk_combo(struct nk_context *ctx, const char *const *items, int count,
     int selected, int item_height, struct nk_vec2 size)
 {
+    const int old = selected;
     int i = 0;
     float max_height;
 
@@ -35550,12 +39561,14 @@ nk_combo(struct nk_context *ctx, const char *const *items, int count,
         }
         nk_combo_end(ctx);
     }
+    nk_edit_watch(ctx, selected != old, nk_false);
     return selected;
 }
 NK_API int
 nk_combo_separator(struct nk_context *ctx, const char *items_separated_by_separator,
     int separator, int selected, int count, int item_height, struct nk_vec2 size)
 {
+    const int old = selected;
     int i;
     float max_height;
     const char *current_item;
@@ -35596,6 +39609,7 @@ nk_combo_separator(struct nk_context *ctx, const char *items_separated_by_separa
         }
         nk_combo_end(ctx);
     }
+    nk_edit_watch(ctx, selected != old, nk_false);
     return selected;
 }
 NK_API int
@@ -35608,6 +39622,7 @@ NK_API int
 nk_combo_callback(struct nk_context *ctx, void(*item_getter)(void*, int, const char**),
     void *userdata, int selected, int count, int item_height, struct nk_vec2 size)
 {
+    const int old = selected;
     int i;
     float max_height;
     const char *item;
@@ -35631,7 +39646,9 @@ nk_combo_callback(struct nk_context *ctx, void(*item_getter)(void*, int, const c
                 selected = i;
         }
         nk_combo_end(ctx);
-    } return selected;
+    }
+    nk_edit_watch(ctx, selected != old, nk_false);
+    return selected;
 }
 NK_API nk_bool
 nk_combobox(struct nk_context *ctx, const char *const *items, int count,
@@ -37084,7 +41101,8 @@ nk_dock_get_window(const struct nk_context *ctx, const struct nk_dock *dock,
     while ((i = nk_dock_next_float(dock, stack)) != NK_DOCK_NONE) {
         stack = dock->floats[i].stack;
         win = nk_dock_float_window(ctx, dock, i);
-        if (!win || win->seq != ctx->seq || index--) continue;
+        /* without a surface it was still built inside of the area */
+        if (!win || !win->surface || win->seq != ctx->seq || index--) continue;
         window->surface = win->surface;
         window->bounds = win->bounds;
         window->title = nk_dock_float_caption(dock, i);
@@ -37986,6 +42004,8 @@ nk_dock_window_at(const struct nk_context *ctx, struct nk_vec2 pos,
             if ((win->flags & NK_WINDOW_NO_INPUT) && !(win->flags & NK_WINDOW_DOCKED))
                 continue;
             if (popups) {
+                /* a menu that is built before the dock has already closed */
+                if (win->popup.under_mouse) return win;
                 if (!nk_dock_has_popup(ctx, win)) continue;
                 r = win->popup.win->bounds;
                 if (win->surface) r.h = win->popup.drawn_h;
@@ -38356,6 +42376,7 @@ nk_dock_begin(struct nk_context *ctx, struct nk_dock *dock, const char *name,
     dock->area.h = NK_MAX(area.h, 0);
     dock->current = NK_DOCK_NONE;
     dock->turns_text = ctx->turns_text;
+    if (!dock->windows) dock->put_aside = nk_false; /* it is shown inside of the area */
 #ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
     if (ctx->style.font && ctx->style.font->query) dock->turns_text = nk_true;
 #endif
@@ -38469,6 +42490,9 @@ nk_dock_panel_begin(struct nk_context *ctx, struct nk_dock *dock,
             (!dock->mouse_down || mouse->buttons[NK_BUTTON_LEFT].clicked) &&
             NK_INBOX(mouse->pos.x, mouse->pos.y, bounds.x, bounds.y, bounds.w, bounds.h)))
             blocked = nk_true;
+        /* the button went down on a menu above the panel: it is not for the panel, even
+         * if the menu has closed since */
+        if (win && dock->mouse_down && nk_is_behind_popup(ctx, win)) blocked = nk_true;
     }
     if (win) {
         const nk_bool raise = index == dock->flyout && dock->raise;
@@ -38701,12 +42725,114 @@ NK_API struct nk_context *nk_system_context(struct nk_system *p);
 
 NK_API void nk_system_set_title(struct nk_system *p, const char *title);
 
+/* Opens a window that belongs to another one: a question, a choice of files,
+ * settings. It stays above its owner, is minimised together with it and starts in
+ * the middle of it with the same style, values of the program and fonts. The
+ * processor draws it, whatever draws the owner. With "blocks" the owner takes
+ * neither the mouse nor the keys until this window is closed; then it gets the
+ * keyboard back. A window that is owned can own others.
+ *
+ * It has a context of its own. Go on with the frames of all windows in one loop,
+ * they do not slow down each other:
+ *
+ *     while (nk_system_begin_frame(p)) {
+ *         ... if (nk_button_label(ctx, "Settings") && !settings)
+ *             settings = nk_system_open_owned(p, "Settings", 400, 300, nk_true);
+ *         nk_system_end_frame(p, background);
+ *         if (settings) {
+ *             int open = nk_system_begin_frame(settings);
+ *             ... the interface with nk_system_context(settings) ...
+ *             nk_system_end_frame(settings, background);
+ *             if (!open) {
+ *                 nk_system_close(settings);
+ *                 settings = 0;
+ *             }
+ *         }
+ *     }
+ *
+ * Pictures from nk_system_add_image(owner, ...), also those of the style, are shown in
+ * it too, as long as they exist. Textures of the graphics card are not.
+ *
+ * Close it before its owner; one that is left over goes on as a window of its
+ * own. Returns NULL on failure. */
+NK_API struct nk_system *nk_system_open_owned(struct nk_system *owner,
+    const char *title, int width, int height, nk_bool blocks);
+
+/* Asks a question in a window of its own and waits for the answer. The buttons stand
+ * side by side: Enter presses the first one, Escape and closing the window mean the last
+ * one. With a single button it is a message. The size follows from the text, "\n" begins
+ * a new line in it.
+ *
+ *     static const char *const buttons[] = {"Save", "Don't save", "Cancel"};
+ *     switch (nk_system_ask(p, "Editor", "Save the changes?", buttons, 3)) {
+ *     case 0: save(); break;
+ *     case 1: break;
+ *     default: return;
+ *     }
+ *
+ * Without an owner, NULL, it is a window of its own: for an error before the program has
+ * a window. Its font is a usual one of the system then.
+ *
+ * It can be called from anywhere, also in the middle of a frame of the owner, which takes
+ * no input and does not go on meanwhile; if it has to, open a window of your own with
+ * nk_system_open_owned(). Returns the number of the button, counted from 0, or -1 if the
+ * window could not be opened or there are no buttons or more than 15. */
+NK_API int nk_system_ask(struct nk_system *owner, const char *title, const char *text,
+    const char *const *buttons, int count);
+
+/* Gives a window the style, the values of the program and the fonts of another
+ * one, for example after they have changed. Call it between two frames of both.
+ * Returns 0 on failure. */
+NK_API int nk_system_copy_look(struct nk_system *to,
+    const struct nk_system *from);
+
 /* Changes the font of the interface to a TTF or OTF file, NULL stands for the
  * built-in font. The height is in pixels. Call it between two frames, after
  * nk_system_end_frame(). Returns 0 and keeps the old font on failure, see
  * nk_software_set_font(). */
 NK_API int nk_system_set_font(struct nk_system *p, const char *path,
     float height);
+
+/* One of several fonts, from a file or from memory. Fill it with zeros first,
+ * only the height is always needed. */
+struct nk_system_font {
+    const char *path;     /* a TTF or OTF file, or */
+    const void *ttf;      /* its content, for example inside of the program; */
+    nk_size size;         /* NULL for both stands for the built-in font */
+    float height;         /* in pixels */
+    const nk_rune *range; /* the letters: first and last of each group, 0 at the
+                           * end; NULL for the usual ones */
+    nk_bool joins;        /* belongs to the font before it in the list, so that
+                           * its symbols can stand in the same text */
+    float down;           /* moves its letters down, up if it is less than 0 */
+};
+
+/* Changes all fonts at once. The first one is for the whole interface, another
+ * one for a part of it:
+ *
+ *     static const nk_rune symbols[] = {0xE000, 0xE0FF, 0};
+ *     struct nk_system_font fonts[3];
+ *     memset(fonts, 0, sizeof(fonts));
+ *     fonts[0].path = "text.ttf"; fonts[0].height = 16;
+ *     fonts[1].path = "icons.ttf"; fonts[1].height = 16;
+ *     fonts[1].range = symbols; fonts[1].joins = nk_true;
+ *     fonts[2].path = "mono.ttf"; fonts[2].height = 15;
+ *     nk_system_set_fonts(p, fonts, 3);
+ *     ...
+ *     if (nk_style_push_font(ctx, nk_system_get_font(p, 2))) {
+ *         ... code ...
+ *         nk_style_pop_font(ctx);
+ *     }
+ *
+ * Call it between two frames. Returns 0 and keeps the old fonts if one of them
+ * cannot be used, see nk_software_set_fonts(). */
+NK_API int nk_system_set_fonts(struct nk_system *p,
+    const struct nk_system_font *fonts, int count);
+
+/* A font by its place in the list, NULL if there is none. Ask again after the
+ * fonts have changed: the old pointers are invalid then. */
+NK_API const struct nk_user_font *nk_system_get_font(const struct nk_system *p,
+    int place);
 
 /* Makes a picture for the interface out of red, green, blue and opacity, one
  * byte each, and releases it; nk_system_close() releases the rest. See
@@ -38716,15 +42842,35 @@ NK_API struct nk_image nk_system_add_image(struct nk_system *p,
 NK_API void nk_system_remove_image(struct nk_system *p,
     struct nk_image image);
 
+/* Puts other pixels into a picture or a part of it, as often as in every frame; its
+ * struct nk_image stays valid. The size cannot change. Returns 0 on failure, then the
+ * picture is as before. See nk_software_update_image(). */
+NK_API int nk_system_update_image(struct nk_system *p, struct nk_image image,
+    const void *rgba, int x, int y, int width, int height);
+
+/* Whether a picture that is shown larger keeps its pixels as sharp squares, for pixel art
+ * and the view of an old game; at first every picture is smooth. See
+ * nk_software_sharpen_image(). Textures of the graphics card that belong to the program
+ * have settings of their own. */
+NK_API void nk_system_sharpen_image(struct nk_system *p, struct nk_image image,
+    nk_bool sharp);
+
 /* Size of the inside of the window in pixels. */
 NK_API void nk_system_get_size(const struct nk_system *p, int *width,
     int *height);
 
 /* Shows the floating windows of a dock as windows of the system, which can
- * leave the main one. Call it once, before the first frame that builds the
- * dock, and with NULL before nk_dock_free(). If the main window is moved they
- * stay where they are; on macOS they move along, as is usual there. Returns 0
- * on failure: then they stay inside of the main window. */
+ * leave the main one. Call it before the dock is built: once, or in every frame,
+ * for the same dock again changes nothing. If the main window is moved they
+ * stay where they are; on macOS they move along, as is usual there.
+ *
+ * A program with several docks, one for each workspace, calls it with the one it
+ * builds. The windows of the dock before are hidden, and when that one is used
+ * again they are back where they were.
+ *
+ * NULL puts the windows back into the main one. That is also needed before
+ * nk_dock_free() of the dock in use. Returns 0 on failure: then they stay inside
+ * of the main window, until it is called with NULL or another dock. */
 NK_API int nk_system_use_dock(struct nk_system *p, struct nk_dock *dock);
 
 /* ----------------------------------------------------------------- frame */
@@ -39050,11 +43196,10 @@ struct nk_software_pl {
 struct nk_software_context;
 
 /* fb:       frame memory, at least h * pitch bytes. Stays yours.
- * tex_mem:  memory for the font atlas, at least 512 * 512 bytes. Stays yours
- *           and has to live until nk_software_shutdown().
+ * tex_mem:  not used any more, may be NULL. The letters have memory of their
+ *           own, as much as they need.
  * pitch:    distance between two rows in bytes.
- * Returns NULL on bad arguments, when memory runs out, or when the baked
- * atlas would not fit into 512 * 512 bytes. */
+ * Returns NULL on bad arguments or when memory runs out. */
 NK_API struct nk_software_context *nk_software_init(void *fb, void *tex_mem,
     unsigned int w, unsigned int h, unsigned int pitch,
     struct nk_software_pl pl);
@@ -39078,12 +43223,43 @@ NK_API void nk_software_resize_fb(struct nk_software_context *software, void *fb
     unsigned int w, unsigned int h, unsigned int pitch,
     struct nk_software_pl pl);
 
-/* Changes the font of the interface: ttf is the content of a TTF or OTF file
- * (it is copied), NULL stands for the built-in font. The height is in pixels.
+/* One font, or a part that belongs to the one before it. Fill it with zeros
+ * first, only the height is always needed. */
+struct nk_software_font {
+    const void *ttf;      /* content of a TTF or OTF file, which may lie inside of
+                           * the program; NULL stands for the built-in font */
+    nk_size size;         /* of ttf in bytes */
+    float height;         /* in pixels */
+    const nk_rune *range; /* the letters: first and last of each group, 0 at the
+                           * end. NULL: nk_font_default_glyph_ranges() */
+    nk_bool joins;        /* the letters are added to the font before, so that
+                           * both can stand in one text: symbols, for example */
+    float down;           /* moves the letters down, up if it is less than 0 */
+};
+
+/* Changes the fonts of the interface. The first one is for everything, the
+ * others are for nk_style_push_font(), nk_draw_text() and the like. Nothing of
+ * the list has to live longer than the call. A letter that several joined
+ * parts have is taken from the first of them.
  * Call it between two frames, after nk_software_render() and before the first
- * window. Pointers to the font before become invalid. Returns 0 and keeps the
- * old font when the data is not a font, memory runs out, or the letters do
- * not fit into the 512 * 512 bytes of tex_mem. */
+ * window. Pointers to the fonts before become invalid. Returns 0 and keeps the
+ * old fonts when some data is not a font, memory runs out, or the letters need
+ * more than a picture of 1024 * 4096 pixels. */
+NK_API int nk_software_set_fonts(struct nk_software_context *software,
+    const struct nk_software_font *fonts, int count);
+
+/* A font by its place in that list. A joined part gives the font it belongs to.
+ * NULL if there is none. */
+NK_API const struct nk_user_font *nk_software_get_font(
+    const struct nk_software_context *software, int place);
+
+/* Gives the fonts of one interface to another one, for a second window. They are
+ * not made again: both use the same memory until the last of them is closed or
+ * gets other fonts. Between two frames of "to". Returns 0 on failure. */
+NK_API int nk_software_share_fonts(struct nk_software_context *to,
+    const struct nk_software_context *from);
+
+/* The same with one font only. */
 NK_API int nk_software_set_font(struct nk_software_context *software,
     const void *ttf, nk_size size, float height);
 
@@ -39094,6 +43270,28 @@ NK_API int nk_software_set_font(struct nk_software_context *software,
  * Pictures of other origin are not drawn. */
 NK_API struct nk_image nk_software_add_image(
     struct nk_software_context *software, const void *rgba, int width, int height);
+
+/* Puts other pixels into a part of a picture, or into all of it: "rgba" holds "width" x
+ * "height" of them in the order of nk_software_add_image(), "x" and "y" are where they
+ * go. They are copied, and every struct nk_image of the picture stays valid, so this is
+ * good for a map or a game that changes in every frame. The size of a picture never
+ * changes: for another one add a new picture and remove this one. Returns 0 and leaves
+ * everything as it was if the part does not lie inside of the picture. */
+NK_API int nk_software_update_image(struct nk_software_context *software,
+    struct nk_image image, const void *rgba, int x, int y, int width, int height);
+
+/* Whether a picture that is shown larger keeps its pixels as sharp squares, for pixel art
+ * and the view of an old game. At first every picture is smooth. Shown smaller it is
+ * always smooth, otherwise whole rows would be missing. It stays so for all windows and
+ * after nk_software_update_image(). */
+NK_API void nk_software_sharpen_image(struct nk_software_context *software,
+    struct nk_image image, nk_bool sharp);
+
+/* "to" can show the pictures of "from" too, for a second window. They still belong to
+ * "from" alone. Call it with NULL before "from" is closed. Returns 0 if "from" itself
+ * shows those of "to". */
+NK_API int nk_software_share_images(struct nk_software_context *to,
+    const struct nk_software_context *from);
 
 /* Releases a picture earlier than nk_software_shutdown() does. */
 NK_API void nk_software_remove_image(struct nk_software_context *software,
@@ -39111,7 +43309,10 @@ NK_API void nk_software_shutdown(struct nk_software_context *software);
 #include <stdlib.h>
 #include <string.h>
 
-#define RFB_ATLAS_LIMIT (512L * 512L)
+/* Limits for the letters: every graphics card holds a picture of this height,
+ * and a single letter has to fit into its width, which is 512 or 1024. */
+#define RFB_ATLAS_HEIGHT 4096
+#define RFB_LARGEST_FONT 256
 /* Shapes that may overlap themselves are collected in a row of flags. The
  * row lives on the stack, so wider shapes are drawn in vertical strips. */
 #define RFB_STRIP 1024
@@ -39139,19 +43340,33 @@ struct rfb_atlas {
     unsigned number; /* another one after each change of the font */
 };
 
+/* The fonts of an interface with everything they need. */
+struct rfb_fonts {
+    int users; /* interfaces that have them */
+    struct nk_font_atlas made;
+    struct rfb_atlas atlas;
+    int count; /* as many as there were in the list */
+    const struct nk_user_font **list;
+    nk_rune *ranges;
+    nk_byte *cover;
+};
+
 /* Its address is the handle of the image. */
 struct rfb_picture {
     struct rfb_picture *next;
     int width, height;
+    unsigned number; /* another one after each change */
+    int sharp; /* when it is enlarged */
     nk_byte *pixels; /* red, green, blue, opacity */
 };
 
 struct nk_software_context {
     struct nk_context ctx;
-    struct nk_font_atlas fonts;
+    struct rfb_fonts *fonts;
     struct rfb_target target;
-    struct rfb_atlas atlas;
+    struct rfb_atlas atlas; /* that of the fonts, with a number of its own */
     struct rfb_picture *pictures;
+    const struct nk_software_context *lender; /* its pictures are shown too, or NULL */
 };
 
 /* State of one frame. */
@@ -39159,7 +43374,7 @@ struct rfb_canvas {
     struct rfb_target to;
     int x, y; /* place of the first pixel in the interface */
     struct rfb_atlas atlas;
-    const struct rfb_picture *pictures;
+    const struct nk_software_context *software; /* has the pictures */
     struct rfb_box clip;
 };
 
@@ -39168,6 +43383,12 @@ struct rfb_ink {
     struct nk_color color;
     nk_uint packed;
 };
+
+/*
+ * neuklear_software_pixels.h - boxes of pixels and the colors in the format of
+ * the target. neuklear_software.h includes this file itself, it is not meant
+ * to be included by programs.
+ */
 
 /* ---------------------------------------------------------------- numbers */
 
@@ -39325,6 +43546,12 @@ rfb_touch(const struct rfb_canvas *cv, nk_byte *at, struct nk_color c,
         pl->ashift, pl->aloss);
     rfb_store(at, pl->bytesPerPixel, now);
 }
+
+/*
+ * neuklear_software_shapes.h - rectangles, rounded boxes and ellipses.
+ * neuklear_software.h includes this file itself, it is not meant to be
+ * included by programs.
+ */
 
 /* ------------------------------------------------------------- rectangles */
 
@@ -39581,6 +43808,12 @@ rfb_shape_ring(const struct rfb_canvas *cv, const struct rfb_shape *s,
         s->y + s->h - band), ink);
     rfb_shape_rows(cv, s, ink, thick, s->h - band, s->h);
 }
+
+/*
+ * neuklear_software_paths.h - polygons and lines of any width; curves and arcs
+ * become such lines. neuklear_software.h includes this file itself, it is not
+ * meant to be included by programs.
+ */
 
 /* ------------------------------------------------------------------ paths */
 
@@ -39901,7 +44134,10 @@ rfb_sector(const struct rfb_canvas *cv, int cx, int cy, int r,
     else rfb_path_stroke(cv, &p, &ink, thick, 1);
 }
 
-/* -------------------------------------------------------- text and images */
+/*
+ * neuklear_software_text.h - draws text and pictures. neuklear_software.h
+ * includes this file itself, it is not meant to be included by programs.
+ */
 
 /* Mean coverage of the atlas area [u0, u1) x [v0, v1); what lies outside of
  * the atlas counts as empty. */
@@ -40045,12 +44281,18 @@ rfb_mean_color(const struct rfb_picture *p, double u0, double v0, double u1,
 }
 
 /* Which part of a row or column of "size" pixels shows up in pixel "at" of
- * "count". It is at least one pixel wide, so enlarged pictures are smooth. */
+ * "count". It is at least one pixel wide, so enlarged pictures are smooth; a sharp one
+ * gets exactly the pixel in the middle. */
 static void
-rfb_footprint(int at, int count, int size, double *from, double *to)
+rfb_footprint(int at, int count, int size, int sharp, double *from, double *to)
 {
     const double step = (double)size / count;
     const double middle = (at + 0.5) * step, half = (step > 1 ? step : 1) / 2;
+    if (sharp && step < 1) {
+        *from = floor(middle);
+        *to = *from + 1;
+        return;
+    }
     *from = middle - half > 0 ? middle - half : 0;
     *to = middle + half < size ? middle + half : size;
 }
@@ -40069,14 +44311,14 @@ rfb_draw_picture(const struct rfb_canvas *cv, const struct rfb_picture *p,
     for (y = b.y0; y < b.y1; ++y) {
         nk_byte *at = rfb_at(cv, b.x0, y);
         double v0 = 0, v1 = 0, u0, u1;
-        rfb_footprint(y - i->y, i->h, sh, &v0, &v1);
+        rfb_footprint(y - i->y, i->h, sh, p->sharp, &v0, &v1);
         for (x = b.x0; x < b.x1; ++x) {
             struct nk_color c;
             if (same) {
                 memcpy(&c, p->pixels + ((nk_size)(sy + y - i->y) *
                     (nk_size)p->width + (nk_size)(sx + x - i->x)) * 4, 4);
             } else {
-                rfb_footprint(x - i->x, i->w, sw, &u0, &u1);
+                rfb_footprint(x - i->x, i->w, sw, p->sharp, &u0, &u1);
                 c = rfb_mean_color(p, sx + u0, sy + v0, sx + u1, sy + v1);
             }
             c.r = (nk_byte)rfb_mix(c.r, 0, i->col.r);
@@ -40088,11 +44330,22 @@ rfb_draw_picture(const struct rfb_canvas *cv, const struct rfb_picture *p,
     }
 }
 
+static struct rfb_picture*
+rfb_find_picture(const struct nk_software_context *software, const void *handle)
+{
+    for (; software; software = software->lender) {
+        struct rfb_picture *p = software->pictures;
+        while (p && p != handle) p = p->next;
+        if (p) return p;
+    }
+    return 0;
+}
+
 static void
 rfb_image(const struct rfb_canvas *cv, const struct nk_command_image *i)
 {
     const nk_ushort *region = i->img.region;
-    const struct rfb_picture *p = cv->pictures;
+    const struct rfb_picture *p;
     if (!i->w || !i->h || !region[2] || !region[3] || !i->col.a) return;
     if (!i->img.handle.ptr) { /* from our own atlas, such as the mouse cursors */
         rfb_stamp(cv, i->x, i->y, i->w, i->h,
@@ -40100,11 +44353,15 @@ rfb_image(const struct rfb_canvas *cv, const struct nk_command_image *i)
             NK_TEXT_LEVEL);
         return;
     }
-    while (p && p != i->img.handle.ptr) p = p->next;
+    p = rfb_find_picture(cv->software, i->img.handle.ptr);
     if (p) rfb_draw_picture(cv, p, i);
 }
 
-/* --------------------------------------------------------------- commands */
+/*
+ * neuklear_software_commands.h - carries out the commands of Neuklear.
+ * neuklear_software.h includes this file itself, it is not meant to be
+ * included by programs.
+ */
 
 static void
 rfb_path_command(const struct rfb_canvas *cv, const struct nk_vec2 *points,
@@ -40219,6 +44476,7 @@ rfb_execute(struct rfb_canvas *cv, const struct nk_command *cmd)
     }
 }
 
+
 /* ------------------------------------------------------------- public part */
 
 /* Fails, and leaves a target that swallows everything, on bad arguments. */
@@ -40246,41 +44504,154 @@ rfb_set_target(struct rfb_target *to, void *fb, unsigned int w,
     return 1;
 }
 
-/* Bakes one font into an atlas of its own and copies the picture to tex_mem.
- * On failure returns NULL, leaves tex_mem alone and releases everything. */
-static struct nk_font*
-rfb_bake(struct nk_font_atlas *fonts, struct rfb_atlas *atlas, void *tex_mem,
-    const void *ttf, nk_size size, float height)
-{
-    struct nk_font_config config = nk_font_config(height);
-    struct nk_font *font;
-    const void *image;
+/*
+ * neuklear_software_fonts.h - loads fonts, draws their letters into one
+ * picture and shares them. neuklear_software.h includes this file itself, it
+ * is not meant to be included by programs.
+ */
 
-    nk_font_atlas_init_default(fonts);
-    nk_font_atlas_begin(fonts);
+/* How many numbers a range has, the 0 at the end included. Returns 0 if they
+ * are no pairs, stand in a wrong order or are no letters. */
+static int
+rfb_range_length(const nk_rune *range)
+{
+    int n = 0;
+    for (; range[n]; n += 2)
+        if (range[n+1] < range[n] || range[n+1] > 0x10FFFF) return 0;
+    return n ? n + 1 : 0;
+}
+
+/* Returns how many numbers all ranges have, -1 if the list is unusable. */
+static int
+rfb_check_fonts(const struct nk_software_font *fonts, int count)
+{
+    int total = 0, i;
+    if (!fonts || count < 1 || fonts[0].joins) return -1;
+    for (i = 0; i < count; ++i) {
+        const struct nk_software_font *f = &fonts[i];
+        if (!(f->height >= 1.0f && f->height <= RFB_LARGEST_FONT)) return -1;
+        if (f->ttf && f->size < 12) return -1;
+        if (f->range) {
+            const int length = rfb_range_length(f->range);
+            if (!length || length > 0x10000 || total > 0x100000) return -1;
+            total += length;
+        }
+    }
+    return total;
+}
+
+/* Gives them back; the last user releases them. */
+static void
+rfb_free_fonts(struct rfb_fonts *f)
+{
+    if (--f->users > 0) return;
+    if (f->made.permanent.free) nk_font_atlas_clear(&f->made);
+    free((void*)f->list);
+    free(f->ranges);
+    free(f->cover);
+    free(f);
+}
+
+/* Adds one entry of the list; range is a copy that stays. */
+static int
+rfb_add_font(struct rfb_fonts *f, const struct nk_software_font *from,
+    const nk_rune *range)
+{
+    struct nk_font_config config = nk_font_config(from->height);
+    const int before = f->made.font_num;
+    struct nk_font *font;
     /* One atlas pixel per screen pixel: glyphs can be copied unfiltered. */
     config.oversample_h = 1;
     config.oversample_v = 1;
     config.pixel_snap = 1;
+    config.merge_mode = from->joins ? 1 : 0;
+    if (range) config.range = range;
     /* the data is only copied, the function just does not say so */
-    font = ttf ?
-        nk_font_atlas_add_from_memory(fonts, (void*)ttf, size, height, &config) :
-        nk_font_atlas_add_default(fonts, height, &config);
-    if (!font) goto failed;
-    image = nk_font_atlas_bake(fonts, &atlas->width, &atlas->height,
+    font = from->ttf ?
+        nk_font_atlas_add_from_memory(&f->made, (void*)from->ttf, from->size,
+            from->height, &config) :
+        nk_font_atlas_add_default(&f->made, from->height, &config);
+    if (f->made.font_num == before) return 0;
+    /* a joined part has no font of its own */
+    f->list[f->count] = font ? &font->handle : f->list[f->count-1];
+    f->count++;
+    return 1;
+}
+
+/* Moves the letters of each part as its entry says. */
+static void
+rfb_move_letters(struct rfb_fonts *f, const struct nk_software_font *fonts)
+{
+    struct nk_font *font = 0;
+    nk_rune at = 0;
+    int i;
+    for (i = 0; i < f->count; ++i) {
+        const nk_rune *range = fonts[i].range ? fonts[i].range :
+            nk_font_default_glyph_ranges();
+        nk_rune end;
+        if (!fonts[i].joins) {
+            font = (struct nk_font*)f->list[i]->userdata.ptr;
+            at = 0;
+        }
+        for (end = at; range[0]; range += 2) end += range[1] - range[0] + 1;
+        for (; at < end; ++at) {
+            font->glyphs[at].y0 += fonts[i].down;
+            font->glyphs[at].y1 += fonts[i].down;
+        }
+    }
+}
+
+/* Bakes all fonts of the list into one atlas. Returns NULL on failure. */
+static struct rfb_fonts*
+rfb_bake(const struct nk_software_font *fonts, int count)
+{
+    const int numbers = rfb_check_fonts(fonts, count);
+    struct rfb_fonts *f;
+    struct rfb_atlas *atlas;
+    const void *image;
+    nk_rune *range;
+    nk_size size;
+    int i;
+
+    if (numbers < 0) return 0;
+    f = (struct rfb_fonts*)calloc(1, sizeof(*f));
+    if (!f) return 0;
+    f->users = 1;
+    atlas = &f->atlas;
+    f->list = (const struct nk_user_font**)calloc((size_t)count,
+        sizeof(*f->list));
+    f->ranges = (nk_rune*)malloc(((size_t)numbers + 1) * sizeof(nk_rune));
+    if (!f->list || !f->ranges) goto failed;
+
+    nk_font_atlas_init_default(&f->made);
+    nk_font_atlas_begin(&f->made);
+    range = f->ranges;
+    for (i = 0; i < count; ++i) {
+        const int length = fonts[i].range ? rfb_range_length(fonts[i].range) : 0;
+        if (length)
+            memcpy(range, fonts[i].range, (size_t)length * sizeof(nk_rune));
+        if (!rfb_add_font(f, &fonts[i], length ? range : 0)) goto failed;
+        range += length;
+    }
+    image = nk_font_atlas_bake(&f->made, &atlas->width, &atlas->height,
         NK_FONT_ATLAS_ALPHA8);
-    if (!image || atlas->width <= 0 || atlas->height <= 0) goto failed;
-    if (atlas->width > RFB_ATLAS_LIMIT / atlas->height) goto failed;
-    memcpy(tex_mem, image, (size_t)atlas->width * (size_t)atlas->height);
-    atlas->cover = (const nk_byte*)tex_mem;
-    atlas->white.x = ((float)fonts->custom.x + 0.5f) / (float)atlas->width;
-    atlas->white.y = ((float)fonts->custom.y + 0.5f) / (float)atlas->height;
+    if (!image || atlas->width <= 0 || atlas->height <= 0 ||
+        atlas->height > RFB_ATLAS_HEIGHT) goto failed;
+    size = (nk_size)atlas->width * (nk_size)atlas->height;
+    f->cover = (nk_byte*)malloc(size);
+    if (!f->cover) goto failed;
+    memcpy(f->cover, image, size);
+    atlas->cover = f->cover;
+    atlas->white.x = ((float)f->made.custom.x + 0.5f) / (float)atlas->width;
+    atlas->white.y = ((float)f->made.custom.y + 0.5f) / (float)atlas->height;
     /* a zero handle marks our own atlas in image commands */
-    nk_font_atlas_end(fonts, nk_handle_ptr(0), 0);
-    return font;
+    nk_font_atlas_end(&f->made, nk_handle_ptr(0), 0);
+    nk_font_atlas_cleanup(&f->made); /* the files are not needed any more */
+    rfb_move_letters(f, fonts);
+    return f;
 
 failed:
-    nk_font_atlas_clear(fonts);
+    rfb_free_fonts(f);
     return 0;
 }
 
@@ -40289,9 +44660,10 @@ nk_software_init(void *fb, void *tex_mem, unsigned int w, unsigned int h,
     unsigned int pitch, struct nk_software_pl pl)
 {
     struct nk_software_context *r;
-    struct nk_font *font;
+    struct nk_software_font font;
 
-    if (!fb || !tex_mem) return 0;
+    (void)tex_mem;
+    if (!fb) return 0;
     r = (struct nk_software_context*)calloc(1, sizeof(*r));
     if (!r) return 0;
     if (!rfb_set_target(&r->target, fb, w, h, pitch, pl)) {
@@ -40299,47 +44671,81 @@ nk_software_init(void *fb, void *tex_mem, unsigned int w, unsigned int h,
         return 0;
     }
 
-    font = rfb_bake(&r->fonts, &r->atlas, tex_mem, 0, 0, 13.0f);
-    if (!font) {
+    memset(&font, 0, sizeof(font));
+    font.height = 13;
+    r->fonts = rfb_bake(&font, 1);
+    if (!r->fonts) {
         free(r);
         return 0;
     }
-    if (!nk_init_default(&r->ctx, &font->handle)) {
-        nk_font_atlas_clear(&r->fonts);
+    r->atlas = r->fonts->atlas;
+    if (!nk_init_default(&r->ctx, r->fonts->list[0])) {
+        rfb_free_fonts(r->fonts);
         free(r);
         return 0;
     }
     r->atlas.number = 1;
     r->ctx.turns_text = nk_true;
-    nk_style_load_all_cursors(&r->ctx, r->fonts.cursors);
+    nk_style_load_all_cursors(&r->ctx, r->fonts->made.cursors);
     nk_set_display_size(&r->ctx, (float)w, (float)h);
     return r;
+}
+
+static void
+rfb_use_fonts(struct nk_software_context *software, struct rfb_fonts *fonts)
+{
+    const unsigned number = software->atlas.number + 1;
+    /* the new pointers must not show one that is hidden now */
+    const nk_bool is_visible = software->ctx.style.cursor_visible;
+    rfb_free_fonts(software->fonts);
+    software->fonts = fonts;
+    software->atlas = fonts->atlas;
+    software->atlas.number = number;
+    nk_style_load_all_cursors(&software->ctx, fonts->made.cursors);
+    software->ctx.style.cursor_visible = is_visible;
+    nk_style_set_font(&software->ctx, fonts->list[0]);
+}
+
+NK_API int
+nk_software_set_fonts(struct nk_software_context *software,
+    const struct nk_software_font *list, int count)
+{
+    struct rfb_fonts *fonts = software ? rfb_bake(list, count) : 0;
+    if (!fonts) return 0;
+    rfb_use_fonts(software, fonts);
+    return 1;
+}
+
+NK_API int
+nk_software_share_fonts(struct nk_software_context *to,
+    const struct nk_software_context *from)
+{
+    if (!to || !from) return 0;
+    if (to->fonts == from->fonts) return 1;
+    ++from->fonts->users;
+    rfb_use_fonts(to, from->fonts);
+    return 1;
 }
 
 NK_API int
 nk_software_set_font(struct nk_software_context *software, const void *ttf,
     nk_size size, float height)
 {
-    struct nk_font_atlas fonts;
-    struct rfb_atlas atlas;
-    struct nk_font *font;
-    nk_bool is_visible;
-
-    if (!software || !(height >= 1.0f) || (ttf && size < 12)) return 0;
-    font = rfb_bake(&fonts, &atlas, (void*)software->atlas.cover, ttf, size,
-        height);
-    if (!font) return 0;
-    atlas.number = software->atlas.number + 1;
-    nk_font_atlas_clear(&software->fonts);
-    software->fonts = fonts;
-    software->atlas = atlas;
-    /* the new pointers must not show one that is hidden now */
-    is_visible = software->ctx.style.cursor_visible;
-    nk_style_load_all_cursors(&software->ctx, software->fonts.cursors);
-    software->ctx.style.cursor_visible = is_visible;
-    nk_style_set_font(&software->ctx, &font->handle);
-    return 1;
+    struct nk_software_font font;
+    memset(&font, 0, sizeof(font));
+    font.ttf = ttf;
+    font.size = size;
+    font.height = height;
+    return nk_software_set_fonts(software, &font, 1);
 }
+
+NK_API const struct nk_user_font*
+nk_software_get_font(const struct nk_software_context *software, int place)
+{
+    if (!software || place < 0 || place >= software->fonts->count) return 0;
+    return software->fonts->list[place];
+}
+
 
 NK_API void
 nk_software_resize_fb(struct nk_software_context *software, void *fb,
@@ -40361,7 +44767,7 @@ rfb_draw_commands(const struct nk_software_context *software,
     struct nk_context *ctx = (struct nk_context*)&software->ctx;
     const struct nk_command *cmd;
     cv->atlas = software->atlas;
-    cv->pictures = software->pictures;
+    cv->software = software;
     cv->clip = rfb_whole(cv);
     if (enable_clear)
         rfb_flood(cv, cv->clip, rfb_pack(&cv->to.pl, clear));
@@ -40396,6 +44802,12 @@ nk_software_draw_surface(const struct nk_software_context *software,
     rfb_draw_commands(software, &cv, clear, 1);
 }
 
+/*
+ * neuklear_software_pictures.h - keeps the pictures of the program.
+ * neuklear_software.h includes this file itself, it is not meant to be
+ * included by programs.
+ */
+
 NK_API struct nk_image
 nk_software_add_image(struct nk_software_context *software, const void *rgba,
     int width, int height)
@@ -40424,6 +44836,42 @@ nk_software_add_image(struct nk_software_context *software, const void *rgba,
         nk_rect(0, 0, (float)width, (float)height));
 }
 
+NK_API int
+nk_software_update_image(struct nk_software_context *software, struct nk_image image,
+    const void *rgba, int x, int y, int width, int height)
+{
+    struct rfb_picture *p = software ? software->pictures : 0;
+    int row;
+    while (p && p != image.handle.ptr) p = p->next;
+    if (!p || !rgba || x < 0 || y < 0 || width < 1 || height < 1 ||
+        width > p->width - x || height > p->height - y) return 0;
+    for (row = 0; row < height; ++row)
+        memcpy(p->pixels + ((nk_size)(y + row) * (nk_size)p->width + (nk_size)x) * 4,
+            (const nk_byte*)rgba + (nk_size)row * (nk_size)width * 4, (nk_size)width * 4);
+    ++p->number;
+    return 1;
+}
+
+NK_API void
+nk_software_sharpen_image(struct nk_software_context *software, struct nk_image image,
+    nk_bool sharp)
+{
+    struct rfb_picture *p = software ? software->pictures : 0;
+    while (p && p != image.handle.ptr) p = p->next;
+    if (p) p->sharp = sharp != 0;
+}
+
+NK_API int
+nk_software_share_images(struct nk_software_context *to,
+    const struct nk_software_context *from)
+{
+    const struct nk_software_context *at;
+    if (!to) return 0;
+    for (at = from; at; at = at->lender) if (at == to) return 0;
+    to->lender = from;
+    return 1;
+}
+
 NK_API void
 nk_software_remove_image(struct nk_software_context *software,
     struct nk_image image)
@@ -40439,6 +44887,7 @@ nk_software_remove_image(struct nk_software_context *software,
     free(p);
 }
 
+
 NK_API void
 nk_software_shutdown(struct nk_software_context *software)
 {
@@ -40446,7 +44895,7 @@ nk_software_shutdown(struct nk_software_context *software)
     while (software->pictures)
         nk_software_remove_image(software, nk_image_ptr(software->pictures));
     nk_free(&software->ctx);
-    nk_font_atlas_clear(&software->fonts);
+    rfb_free_fonts(software->fonts);
     free(software);
 }
 
@@ -40480,12 +44929,15 @@ nkp_start_frame(struct nk_context *ctx, double *frame_start)
     *frame_start = now;
 }
 
+/* Each window has its own time for the next frame. In a loop with several of them
+ * the first one waits and the others are due by then. */
 static void
-nkp_wait_for_next_frame(double frame_start)
+nkp_wait_for_next_frame(double *next_frame)
 {
-    const double left = frame_start + 1.0 / NK_SYSTEM_FPS -
-        nk_system_time();
-    if (left > 0) nk_system_sleep(left);
+    const double step = 1.0 / NK_SYSTEM_FPS, now = nk_system_time();
+    const double late = now - *next_frame;
+    if (late < 0 && late > -2 * step) nk_system_sleep(-late);
+    *next_frame = (late > -2 * step && late < step ? *next_frame : now) + step;
 }
 
 /* The keys whose name depends on the layout. */
@@ -40688,9 +45140,9 @@ struct nkp_renderer_calls {
         int height, unsigned pitch, int left, int top,
         struct nk_color background);
 
-    /* Letters and pictures, see nk_software_set_font() and its relatives. */
-    int (*set_font)(struct nkp_renderer *r, struct nk_software_context *gui,
-        const void *ttf, nk_size size, float height);
+    /* Letters and pictures, see nk_software_set_fonts() and its relatives. */
+    int (*set_fonts)(struct nkp_renderer *r, struct nk_software_context *gui,
+        const struct nk_software_font *fonts, int count);
     struct nk_image (*add_image)(struct nkp_renderer *r,
         struct nk_software_context *gui, const void *rgba, int width,
         int height);
@@ -40711,6 +45163,8 @@ struct nkp_wish {
         const struct nkp_native *native);
     int major, minor; /* the version, if the renderer has several */
     void *prepared; /* what prepare() keeps for open() */
+    struct nk_system *owner; /* the new window belongs to it, or NULL */
+    int blocks; /* and the owner takes no input meanwhile */
 };
 
 /* Each system has these two. */
@@ -40771,6 +45225,7 @@ struct nkp_child {
 
 struct nkp_children {
     struct nk_dock *dock; /* its floating windows are the children */
+    struct nk_dock *failed; /* windows could not be made for it */
     struct nkp_child *first; /* the highest one */
     int x, y; /* corner of the main window on the screen */
 };
@@ -40901,12 +45356,129 @@ nkp_locate_dock(struct nkp_children *all, int x, int y, struct nk_rect screen)
     nk_dock_use_windows(all->dock, screen);
 }
 
-/* Puts the windows of the dock before back into the main one. */
-static void
-nkp_use_dock(struct nkp_children *all, struct nk_dock *dock)
+/* Puts the windows of the dock before back into the main one and shows those of
+ * another dock. If "stays", they are where they were on the screen when that dock
+ * was last used, even if the main window has been moved since. The place is as in
+ * nkp_locate_dock(). */
+static int
+nkp_use_dock(struct nkp_children *all, struct nk_dock *dock, int x, int y,
+    struct nk_rect screen, int stays)
 {
-    if (all->dock) nk_dock_use_windows(all->dock, nk_rect(0, 0, 0, 0));
+    struct nk_dock *before = all->dock;
+    struct nkp_child *child;
+    if (dock && dock == all->failed) return 0;
+    all->failed = 0;
+    if (dock == before) return 1;
+    if (before) {
+        nk_dock_use_windows(before, nk_rect(0, 0, 0, 0));
+        before->put_aside = dock != 0;
+        before->corner = nk_vec2((float)all->x, (float)all->y);
+    }
+    /* the numbers of the surfaces are the same in every dock; the old windows
+     * are closed once the new ones are there */
+    for (child = all->first; child; child = child->next) child->surface = -1;
     all->dock = dock;
+    all->x = x;
+    all->y = y;
+    if (!dock) return 1;
+    if (dock->put_aside && stays) {
+        all->x = (int)dock->corner.x;
+        all->y = (int)dock->corner.y;
+    }
+    dock->put_aside = nk_false;
+    nkp_locate_dock(all, x, y, screen);
+    return 1;
+}
+
+/* A window could not be made: the panels go back into the main one. The dock is
+ * remembered, for the program may ask for it again in every frame. */
+static void
+nkp_give_up_dock(struct nk_system *p, struct nkp_children *all)
+{
+    struct nk_dock *dock = all->dock;
+    nk_system_use_dock(p, 0);
+    all->failed = dock;
+}
+
+/*
+ * neuklear_system_owned.h - which window belongs to which. The parts of
+ * neuklear_system.h include this file themselves, it is not meant to be included
+ * by programs.
+ *
+ * Here is what all systems have in common. How a window is tied to another one is
+ * up to the functions declared here, which each system defines.
+ */
+struct nkp_family {
+    struct nk_system *owner;
+    struct nk_system *first, *next; /* the windows it owns; the owner's next one */
+    struct nk_software_context *gui; /* shows the pictures of the owner, or NULL */
+    int blocks;      /* the owner takes no input as long as this one is open */
+    int blocked;     /* by so many windows of its own */
+    int interrupted; /* keys and buttons that are down now go up elsewhere */
+};
+
+static struct nkp_family *nkp_family(struct nk_system *p);
+/* Keeps p above its owner, in the middle of it, and minimises it together with
+ * it. Called before p is visible. */
+static void nkp_tie(struct nk_system *p, struct nk_system *owner);
+/* Makes it a window that belongs to nobody. */
+static void nkp_untie(struct nk_system *p, struct nk_system *owner);
+/* The window takes the mouse and the keys, or it does not. */
+static void nkp_accept_input(struct nk_system *p, int accept);
+/* Everything that is down goes up. */
+static void nkp_release_everything(struct nk_system *p);
+
+static void
+nkp_join_family(struct nk_system *p, struct nk_system *owner, int blocks)
+{
+    struct nkp_family *own = nkp_family(p), *above = nkp_family(owner);
+    own->owner = owner;
+    own->blocks = blocks;
+    own->next = above->first;
+    above->first = p;
+    if (!blocks) return;
+    above->interrupted = 1;
+    if (!above->blocked++) nkp_accept_input(owner, 0);
+}
+
+static void
+nkp_leave_owner(struct nk_system *p)
+{
+    struct nkp_family *own = nkp_family(p), *above;
+    struct nk_system *owner = own->owner, **link;
+    if (!owner) return;
+    above = nkp_family(owner);
+    for (link = &above->first; *link != p;) link = &nkp_family(*link)->next;
+    *link = own->next;
+    own->owner = own->next = 0;
+    if (own->gui) nk_software_share_images(own->gui, 0);
+    own->gui = 0;
+    if (own->blocks && !--above->blocked) nkp_accept_input(owner, 1);
+    own->blocks = 0;
+}
+
+/* Before p is closed: what belongs to it stays open and belongs to nobody. */
+static void
+nkp_leave_family(struct nk_system *p)
+{
+    struct nkp_family *own = nkp_family(p);
+    while (own->first) {
+        struct nk_system *child = own->first;
+        nkp_leave_owner(child);
+        nkp_untie(child, p);
+    }
+    nkp_leave_owner(p);
+}
+
+/* Between nk_input_begin() and nk_input_end(). */
+static void
+nkp_check_interruption(struct nk_system *p, struct nk_context *ctx)
+{
+    struct nkp_family *own = nkp_family(p);
+    if (!own->interrupted) return;
+    own->interrupted = 0;
+    nkp_release_everything(p);
+    nk_input_motion(ctx, -10000, -10000); /* over nothing */
 }
 
 /*
@@ -41075,7 +45647,7 @@ struct nk_system {
     int wanted_width, wanted_height; /* of the window */
     int closing;
     int uses_pump; /* see neuklear_system_win32_pump.h */
-    double frame_start;
+    double frame_start, next_frame;
 
     /* What each virtual key did when it went down. */
     unsigned char held[256][2];
@@ -41087,8 +45659,8 @@ struct nk_system {
     struct nkp_renderer *renderer;
 
     struct nkp_children children;
+    struct nkp_family family;
 
-    unsigned char atlas[512 * 512];
     int input_open; /* between nk_input_begin() and nk_input_end() */
     struct nkp_pad pad;
     char key_name[NK_UTF_SIZE + 1];
@@ -41096,7 +45668,11 @@ struct nk_system {
 
 static const WCHAR nkp_class_name[] = L"NeuklearSystem";
 
-/* ---------------------------------------------------------- time and text */
+/*
+ * neuklear_system_win32_files.h - time, UTF-8, files and disks.
+ * neuklear_system_win32.h includes this file itself, it is not meant to be
+ * included by programs.
+ */
 
 NK_API double
 nk_system_time(void)
@@ -41288,6 +45864,12 @@ nk_system_make_folder(const char *path)
     free(wide);
     return ok;
 }
+
+/*
+ * neuklear_system_win32_input.h - clipboard, keys and mouse.
+ * neuklear_system_win32.h includes this file itself, it is not meant to be
+ * included by programs.
+ */
 
 /* -------------------------------------------------------------- clipboard */
 
@@ -41618,6 +46200,7 @@ nkp_release_everything(struct nk_system *p)
     }
 }
 
+
 /* ---------------------------------------------------------------- window */
 
 static struct nk_software_pl
@@ -41846,16 +46429,29 @@ nkp_pump_close(struct nk_system *p)
 }
 
 
+/* What a window with a question in front of it does not get. Windows itself keeps
+ * it from the main one, but not from the floating windows of its dock. */
+static int
+nkp_is_input(UINT message)
+{
+    return (message >= WM_MOUSEFIRST && message <= WM_MOUSEHWHEEL) ||
+        (message >= WM_KEYFIRST && message <= WM_KEYLAST) ||
+        message == WM_MOUSEACTIVATE || message == WM_SETCURSOR;
+}
+
 static LRESULT CALLBACK
 nkp_window_proc(HWND window, UINT message, WPARAM w, LPARAM l)
 {
     struct nk_system *p =
         (struct nk_system*)GetWindowLongPtrW(window, GWLP_USERDATA);
     if (!p || !p->gui) return DefWindowProcW(window, message, w, l);
+    if (p->family.blocked && nkp_is_input(message))
+        return message == WM_MOUSEACTIVATE ? MA_NOACTIVATEANDEAT :
+            DefWindowProcW(window, message, w, l);
 
     switch (message) {
     case WM_CLOSE:
-        p->closing = 1;
+        if (!p->family.blocked) p->closing = 1;
         return 0;
     case WM_SIZE:
         if (window == p->window && w != SIZE_MINIMIZED) {
@@ -41971,7 +46567,71 @@ nkp_window_proc(HWND window, UINT message, WPARAM w, LPARAM l)
     return DefWindowProcW(window, message, w, l);
 }
 
-/* -------------------------------------------------------------- children */
+/*
+ * neuklear_system_win32_owned.h - a window that belongs to another one.
+ * neuklear_system_win32.h includes this file itself, it is not meant to be included
+ * by programs.
+ *
+ * Windows keeps an owned window above its owner and hides it when the owner is
+ * minimised. The owner is given to CreateWindowW().
+ */
+
+static struct nkp_family*
+nkp_family(struct nk_system *p)
+{
+    return &p->family;
+}
+
+/* One of the windows of p has the keyboard. */
+static int
+nkp_has_focus(const struct nk_system *p)
+{
+    const HWND focus = GetFocus();
+    return focus && !p->family.blocked &&
+        (focus == p->window || nkp_find_child(p, focus) != 0);
+}
+
+/* The middle of the owner, but not outside of the monitor. */
+static void
+nkp_tie(struct nk_system *p, struct nk_system *owner)
+{
+    MONITORINFO monitor;
+    RECT own, outer;
+    int x, y;
+    memset(&monitor, 0, sizeof(monitor));
+    monitor.cbSize = sizeof(monitor);
+    if (IsIconic(owner->window) || !GetWindowRect(p->window, &own) ||
+        !GetWindowRect(owner->window, &outer) ||
+        !GetMonitorInfoW(MonitorFromWindow(owner->window,
+            MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    x = (outer.left + outer.right - (own.right - own.left)) / 2;
+    y = (outer.top + outer.bottom - (own.bottom - own.top)) / 2;
+    x = rfb_max(rfb_min(x, monitor.rcWork.right - (own.right - own.left)),
+        monitor.rcWork.left);
+    y = rfb_max(rfb_min(y, monitor.rcWork.bottom - (own.bottom - own.top)),
+        monitor.rcWork.top);
+    SetWindowPos(p->window, 0, x, y, 0, 0,
+        SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+}
+
+static void
+nkp_untie(struct nk_system *p, struct nk_system *owner)
+{
+    (void)owner;
+    SetWindowLongPtrW(p->window, GWLP_HWNDPARENT, 0);
+}
+
+static void
+nkp_accept_input(struct nk_system *p, int accept)
+{
+    EnableWindow(p->window, accept);
+}
+
+/*
+ * neuklear_system_win32_dock.h - the floating windows of a dock as windows of
+ * their own. neuklear_system_win32.h includes this file itself, it is not
+ * meant to be included by programs.
+ */
 
 static int
 nkp_pane_open(struct nk_system *p, struct nkp_child *child, const char *title)
@@ -42050,22 +46710,36 @@ nkp_sort_children(const struct nk_system *p)
     }
 }
 
+static struct nk_rect
+nkp_whole_screen(void)
+{
+    return nk_rect((float)GetSystemMetrics(SM_XVIRTUALSCREEN),
+        (float)GetSystemMetrics(SM_YVIRTUALSCREEN),
+        (float)GetSystemMetrics(SM_CXVIRTUALSCREEN),
+        (float)GetSystemMetrics(SM_CYVIRTUALSCREEN));
+}
+
 NK_API int
 nk_system_use_dock(struct nk_system *p, struct nk_dock *dock)
 {
     POINT corner = {0, 0};
     if (!p) return 0;
-    ClientToScreen(p->window, &corner);
-    nkp_use_dock(&p->children, dock);
-    p->children.x = corner.x;
-    p->children.y = corner.y;
-    return 1;
+    /* a minimised window is nowhere: the place before is taken */
+    if (IsIconic(p->window) || !ClientToScreen(p->window, &corner)) {
+        corner.x = p->children.x;
+        corner.y = p->children.y;
+    }
+    return nkp_use_dock(&p->children, dock, corner.x, corner.y,
+        nkp_whole_screen(), 1);
 }
+
 
 static struct nk_system*
 nkp_open(const char *title, int width, int height, struct nkp_wish *wish)
 {
-    const DWORD style = WS_OVERLAPPEDWINDOW;
+    /* one that is owned is minimised with its owner */
+    const DWORD style = wish->owner ?
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME : WS_OVERLAPPEDWINDOW;
     HINSTANCE self = GetModuleHandleW(0);
     WNDCLASSW look;
     RECT outer, inner;
@@ -42098,7 +46772,7 @@ nkp_open(const char *title, int width, int height, struct nkp_wish *wish)
     if (!wide) goto failed;
     p->window = CreateWindowW(nkp_class_name, wide, style, CW_USEDEFAULT,
         CW_USEDEFAULT, outer.right - outer.left, outer.bottom - outer.top,
-        0, 0, self, 0);
+        wish->owner ? wish->owner->window : 0, 0, self, 0);
     free(wide);
     if (!p->window) goto failed;
 
@@ -42112,18 +46786,22 @@ nkp_open(const char *title, int width, int height, struct nkp_wish *wish)
     p->height = p->wanted_height = inner.bottom > 0 ? inner.bottom : 1;
     p->pixels = calloc((size_t)p->width * (size_t)p->height, 4);
     if (!p->pixels) goto failed;
-    p->gui = nk_software_init(p->pixels, p->atlas, (unsigned)p->width,
+    p->gui = nk_software_init(p->pixels, 0, (unsigned)p->width,
         (unsigned)p->height, (unsigned)p->width * 4u, nkp_pixel_format(p));
     if (!p->gui) goto failed;
     p->gui->ctx.clip.copy = nkp_copy;
     p->gui->ctx.clip.paste = nkp_paste;
     p->gui->ctx.clip.userdata = nk_handle_ptr(p);
     nk_style_hide_cursor(&p->gui->ctx);
-    p->frame_start = nk_system_time();
+    p->frame_start = p->next_frame = nk_system_time();
     nk_input_begin(&p->gui->ctx);
     p->input_open = 1;
 
     SetWindowLongPtrW(p->window, GWLP_USERDATA, (LONG_PTR)p);
+    if (wish->owner) {
+        nkp_tie(p, wish->owner);
+        nkp_join_family(p, wish->owner, wish->blocks);
+    }
     ShowWindow(p->window, SW_SHOWNORMAL);
     return p;
 
@@ -42137,11 +46815,12 @@ nk_system_close(struct nk_system *p)
 {
     if (!p) return;
     nkp_pump_close(p);
+    nkp_leave_family(p);
     while (p->children.first) nkp_close_child(p, &p->children.first);
     if (p->renderer) p->renderer->call->close(p->renderer);
     if (p->window) {
         SetWindowLongPtrW(p->window, GWLP_USERDATA, 0);
-        DestroyWindow(p->window);
+        DestroyWindow(p->window); /* an owner gets the keyboard back */
     }
     nk_software_shutdown(p->gui);
     nkp_pad_close(&p->pad);
@@ -42181,19 +46860,16 @@ nk_system_begin_frame(struct nk_system *p)
      * loop below also delivers messages of the others, at any time. */
     nkp_start_frame(ctx, &p->frame_start);
     if (!p->input_open) nk_input_begin(ctx); /* the last frame was not ended */
+    nkp_check_interruption(p, ctx);
     nkp_pump_messages(p);
     nkp_grabbed_motion(p);
-    nkp_pad_read(&p->pad, ctx, GetFocus() != 0);
+    nkp_pad_read(&p->pad, ctx, nkp_has_focus(p));
     nk_input_end(ctx);
     p->input_open = 0;
     nkp_resize(p);
     if (p->children.dock && !IsIconic(p->window) &&
         ClientToScreen(p->window, &corner))
-        nkp_locate_dock(&p->children, corner.x, corner.y, nk_rect(
-            (float)GetSystemMetrics(SM_XVIRTUALSCREEN),
-            (float)GetSystemMetrics(SM_YVIRTUALSCREEN),
-            (float)GetSystemMetrics(SM_CXVIRTUALSCREEN),
-            (float)GetSystemMetrics(SM_CYVIRTUALSCREEN)));
+        nkp_locate_dock(&p->children, corner.x, corner.y, nkp_whole_screen());
     p->renderer->call->begin(p->renderer, p->width, p->height);
     go_on = !p->closing;
     p->closing = 0;
@@ -42207,7 +46883,7 @@ nk_system_end_frame(struct nk_system *p, struct nk_color background)
     if ((p->children.dock || p->children.first) && !IsIconic(p->window)) {
         /* without windows of their own the panels go back into the main one */
         if (!nkp_update_children(p, &p->children, &p->gui->ctx, background))
-            nk_system_use_dock(p, 0);
+            nkp_give_up_dock(p, &p->children);
         nkp_sort_children(p);
         nk_select_surface(&p->gui->ctx, 0);
     }
@@ -42215,7 +46891,7 @@ nk_system_end_frame(struct nk_system *p, struct nk_color background)
     p->renderer->call->show(p->renderer);
     nk_input_begin(&p->gui->ctx);
     p->input_open = 1;
-    nkp_wait_for_next_frame(p->frame_start);
+    nkp_wait_for_next_frame(&p->next_frame);
 }
 
 #elif defined(__APPLE__)
@@ -42506,6 +47182,7 @@ struct nkp_child {
 
 struct nkp_children {
     struct nk_dock *dock; /* its floating windows are the children */
+    struct nk_dock *failed; /* windows could not be made for it */
     struct nkp_child *first; /* the highest one */
     int x, y; /* corner of the main window on the screen */
 };
@@ -42636,12 +47313,129 @@ nkp_locate_dock(struct nkp_children *all, int x, int y, struct nk_rect screen)
     nk_dock_use_windows(all->dock, screen);
 }
 
-/* Puts the windows of the dock before back into the main one. */
-static void
-nkp_use_dock(struct nkp_children *all, struct nk_dock *dock)
+/* Puts the windows of the dock before back into the main one and shows those of
+ * another dock. If "stays", they are where they were on the screen when that dock
+ * was last used, even if the main window has been moved since. The place is as in
+ * nkp_locate_dock(). */
+static int
+nkp_use_dock(struct nkp_children *all, struct nk_dock *dock, int x, int y,
+    struct nk_rect screen, int stays)
 {
-    if (all->dock) nk_dock_use_windows(all->dock, nk_rect(0, 0, 0, 0));
+    struct nk_dock *before = all->dock;
+    struct nkp_child *child;
+    if (dock && dock == all->failed) return 0;
+    all->failed = 0;
+    if (dock == before) return 1;
+    if (before) {
+        nk_dock_use_windows(before, nk_rect(0, 0, 0, 0));
+        before->put_aside = dock != 0;
+        before->corner = nk_vec2((float)all->x, (float)all->y);
+    }
+    /* the numbers of the surfaces are the same in every dock; the old windows
+     * are closed once the new ones are there */
+    for (child = all->first; child; child = child->next) child->surface = -1;
     all->dock = dock;
+    all->x = x;
+    all->y = y;
+    if (!dock) return 1;
+    if (dock->put_aside && stays) {
+        all->x = (int)dock->corner.x;
+        all->y = (int)dock->corner.y;
+    }
+    dock->put_aside = nk_false;
+    nkp_locate_dock(all, x, y, screen);
+    return 1;
+}
+
+/* A window could not be made: the panels go back into the main one. The dock is
+ * remembered, for the program may ask for it again in every frame. */
+static void
+nkp_give_up_dock(struct nk_system *p, struct nkp_children *all)
+{
+    struct nk_dock *dock = all->dock;
+    nk_system_use_dock(p, 0);
+    all->failed = dock;
+}
+
+/*
+ * neuklear_system_owned.h - which window belongs to which. The parts of
+ * neuklear_system.h include this file themselves, it is not meant to be included
+ * by programs.
+ *
+ * Here is what all systems have in common. How a window is tied to another one is
+ * up to the functions declared here, which each system defines.
+ */
+struct nkp_family {
+    struct nk_system *owner;
+    struct nk_system *first, *next; /* the windows it owns; the owner's next one */
+    struct nk_software_context *gui; /* shows the pictures of the owner, or NULL */
+    int blocks;      /* the owner takes no input as long as this one is open */
+    int blocked;     /* by so many windows of its own */
+    int interrupted; /* keys and buttons that are down now go up elsewhere */
+};
+
+static struct nkp_family *nkp_family(struct nk_system *p);
+/* Keeps p above its owner, in the middle of it, and minimises it together with
+ * it. Called before p is visible. */
+static void nkp_tie(struct nk_system *p, struct nk_system *owner);
+/* Makes it a window that belongs to nobody. */
+static void nkp_untie(struct nk_system *p, struct nk_system *owner);
+/* The window takes the mouse and the keys, or it does not. */
+static void nkp_accept_input(struct nk_system *p, int accept);
+/* Everything that is down goes up. */
+static void nkp_release_everything(struct nk_system *p);
+
+static void
+nkp_join_family(struct nk_system *p, struct nk_system *owner, int blocks)
+{
+    struct nkp_family *own = nkp_family(p), *above = nkp_family(owner);
+    own->owner = owner;
+    own->blocks = blocks;
+    own->next = above->first;
+    above->first = p;
+    if (!blocks) return;
+    above->interrupted = 1;
+    if (!above->blocked++) nkp_accept_input(owner, 0);
+}
+
+static void
+nkp_leave_owner(struct nk_system *p)
+{
+    struct nkp_family *own = nkp_family(p), *above;
+    struct nk_system *owner = own->owner, **link;
+    if (!owner) return;
+    above = nkp_family(owner);
+    for (link = &above->first; *link != p;) link = &nkp_family(*link)->next;
+    *link = own->next;
+    own->owner = own->next = 0;
+    if (own->gui) nk_software_share_images(own->gui, 0);
+    own->gui = 0;
+    if (own->blocks && !--above->blocked) nkp_accept_input(owner, 1);
+    own->blocks = 0;
+}
+
+/* Before p is closed: what belongs to it stays open and belongs to nobody. */
+static void
+nkp_leave_family(struct nk_system *p)
+{
+    struct nkp_family *own = nkp_family(p);
+    while (own->first) {
+        struct nk_system *child = own->first;
+        nkp_leave_owner(child);
+        nkp_untie(child, p);
+    }
+    nkp_leave_owner(p);
+}
+
+/* Between nk_input_begin() and nk_input_end(). */
+static void
+nkp_check_interruption(struct nk_system *p, struct nk_context *ctx)
+{
+    struct nkp_family *own = nkp_family(p);
+    if (!own->interrupted) return;
+    own->interrupted = 0;
+    nkp_release_everything(p);
+    nk_input_motion(ctx, -10000, -10000); /* over nothing */
 }
 
 /*
@@ -42828,7 +47622,7 @@ struct nk_system {
     void *pixels; /* 32 bits per pixel, first row on top */
     int width, height;
     int closing;
-    double frame_start;
+    double frame_start, next_frame;
 
     /* What each key did when it went down. */
     unsigned char held[256][2];
@@ -42844,10 +47638,10 @@ struct nk_system {
     int key_is_ours; /* the input method has no use for it */
 
     struct nkp_children children;
+    struct nkp_family family;
 
     struct nkp_renderer *renderer;
 
-    unsigned char atlas[512 * 512];
     int input_open; /* between nk_input_begin() and nk_input_end() */
     struct nkp_pad pad;
 };
@@ -42859,6 +47653,17 @@ nkp_of(id object)
     void *p = 0;
     object_getInstanceVariable(object, "system", &p);
     return (struct nk_system*)p;
+}
+
+/* The one of our windows that an event is for, NULL if it is another one. */
+static struct nk_system*
+nkp_receiver(id event)
+{
+    id window = nkp_send(event, "window");
+    id view = window ? nkp_send(window, "contentView") : 0;
+    if (!view || object_getClass(view) != objc_getClass("NeuklearSystemView"))
+        return 0;
+    return nkp_of(view);
 }
 
 static id nkp_new_view(struct nk_system *p, CGRect inside);
@@ -43033,13 +47838,80 @@ nk_system_use_dock(struct nk_system *p, struct nk_dock *dock)
 {
     void *pool;
     CGRect place;
+    int done;
     if (!p) return 0;
     pool = objc_autoreleasePoolPush();
     place = nkp_main_place(p);
-    nkp_use_dock(&p->children, dock);
-    p->children.x = (int)place.origin.x;
-    p->children.y = (int)place.origin.y;
+    done = nkp_use_dock(&p->children, dock, (int)place.origin.x,
+        (int)place.origin.y, nkp_whole_screen(), 0 /* they move along */);
     objc_autoreleasePoolPop(pool);
+    return done;
+}
+
+/*
+ * neuklear_system_cocoa_owned.h - a window that belongs to another one.
+ * neuklear_system_cocoa.h includes this file itself, it is not meant to be included
+ * by programs.
+ *
+ * It is a child of the other window. Cocoa keeps it above, minimises both together
+ * and also moves it along, as is usual there.
+ */
+
+static struct nkp_family*
+nkp_family(struct nk_system *p)
+{
+    return &p->family;
+}
+
+/* The middle of the owner. */
+static void
+nkp_tie(struct nk_system *p, struct nk_system *owner)
+{
+    const CGRect outer = nkp_get_rect(owner->window, "frame");
+    CGRect own = nkp_get_rect(p->window, "frame");
+    own.origin.x = outer.origin.x + (outer.size.width - own.size.width) / 2;
+    own.origin.y = outer.origin.y + (outer.size.height - own.size.height) / 2;
+    NKP_CALL(void, (id, SEL, CGRect, BOOL))(p->window,
+        NKP_SEL("setFrame:display:"), own, NO);
+    NKP_CALL(void, (id, SEL, id, long))(owner->window,
+        NKP_SEL("addChildWindow:ordered:"), p->window, 1l /* above */);
+}
+
+static void
+nkp_untie(struct nk_system *p, struct nk_system *owner)
+{
+    nkp_send_id(owner->window, "removeChildWindow:", p->window);
+}
+
+/* Cocoa has nothing for it: nkp_keep_from_owner() asks for the number. */
+static void
+nkp_accept_input(struct nk_system *p, int accept)
+{
+    (void)p; (void)accept;
+}
+
+/* The window of the last question in front of p gets the keyboard. */
+static void
+nkp_show_question(struct nk_system *p)
+{
+    struct nk_system *child = p->family.first;
+    while (child && !child->family.blocks) child = child->family.next;
+    if (!child) return;
+    if (child->family.blocked) nkp_show_question(child);
+    else nkp_send_id(child->window, "makeKeyAndOrderFront:", 0);
+}
+
+/* A key or a button that a window with a question in front of it leaves out. */
+static int
+nkp_keep_from_owner(id event, long type)
+{
+    const int press = type == 1 || type == 3 || type == 25;
+    struct nk_system *p;
+    if (!press && type != 2 && type != 4 && type != 26 && type != 22 &&
+        !(type >= 10 && type <= 12)) return 0;
+    p = nkp_receiver(event);
+    if (!p || !p->family.blocked) return 0;
+    if (press) nkp_show_question(p);
     return 1;
 }
 
@@ -43328,6 +48200,12 @@ nkp_program_path(void)
     return path;
 }
 
+/*
+ * neuklear_system_cocoa_input.h - clipboard, keys and mouse.
+ * neuklear_system_cocoa.h includes this file itself, it is not meant to be
+ * included by programs.
+ */
+
 /* -------------------------------------------------------------- clipboard */
 
 static const char nkp_text_type[] = "public.utf8-plain-text";
@@ -43594,7 +48472,7 @@ nkp_mouse_event(id view, SEL method, id event)
     CGPoint at;
     int x, y, down, inside;
     (void)method;
-    if (!p || !p->gui) return;
+    if (!p || !p->gui || p->family.blocked) return;
     ctx = &p->gui->ctx;
     type = nkp_get_long(event, "type");
     if (type == 9) { /* NSEventTypeMouseExited */
@@ -43683,7 +48561,11 @@ nkp_release_everything(struct nk_system *p)
     nkp_show_pointer(p, 0);
 }
 
-/* --------------------------------------------------------------- classes */
+/*
+ * neuklear_system_cocoa_classes.h - the classes of the window and of the view
+ * inside of it. neuklear_system_cocoa.h includes this file itself, it is not
+ * meant to be included by programs.
+ */
 
 static BOOL
 nkp_yes(id self, SEL method)
@@ -43755,7 +48637,7 @@ nkp_should_close(id delegate, SEL method, id window)
 {
     struct nk_system *p = nkp_of(delegate);
     (void)method; (void)window;
-    if (p) p->closing = 1;
+    if (p && !p->family.blocked) p->closing = 1;
     return NO;
 }
 
@@ -43819,6 +48701,7 @@ nkp_make_classes(Class *view, Class *delegate)
     }
     return 1;
 }
+
 
 /* ---------------------------------------------------------------- window */
 
@@ -43945,7 +48828,8 @@ nkp_open(const char *title, int width, int height, struct nkp_wish *wish)
     if (wish->prepare && !wish->prepare(wish, &native)) goto failed;
     if (!nkp_open_window(p, width, height)) goto failed;
     nk_system_set_title(p, title ? title : "");
-    nkp_send(p->window, "center");
+    if (wish->owner) nkp_tie(p, wish->owner);
+    else nkp_send(p->window, "center");
     nkp_send_id(p->window, "makeKeyAndOrderFront:", 0);
     nkp_send_bool(app, "activateIgnoringOtherApps:", YES);
     native.view = p->view;
@@ -43953,16 +48837,17 @@ nkp_open(const char *title, int width, int height, struct nkp_wish *wish)
     if (!p->renderer) goto failed;
 
     if (!nkp_resize(p)) goto failed;
-    p->gui = nk_software_init(p->pixels, p->atlas, (unsigned)p->width,
+    p->gui = nk_software_init(p->pixels, 0, (unsigned)p->width,
         (unsigned)p->height, (unsigned)p->width * 4u, nkp_pixel_format(p));
     if (!p->gui) goto failed;
     p->gui->ctx.clip.copy = nkp_copy;
     p->gui->ctx.clip.paste = nkp_paste;
     p->gui->ctx.clip.userdata = nk_handle_ptr(p);
     nk_style_hide_cursor(&p->gui->ctx);
-    p->frame_start = nk_system_time();
+    p->frame_start = p->next_frame = nk_system_time();
     nk_input_begin(&p->gui->ctx);
     p->input_open = 1;
+    if (wish->owner) nkp_join_family(p, wish->owner, wish->blocks);
     objc_autoreleasePoolPop(pool);
     return p;
 
@@ -43975,10 +48860,16 @@ failed:
 NK_API void
 nk_system_close(struct nk_system *p)
 {
+    struct nk_system *owner;
     void *pool;
+    int had_keys;
     if (!p) return;
     pool = objc_autoreleasePoolPush();
     if (p->gui) nkp_show_pointer(p, 0);
+    owner = p->family.owner;
+    had_keys = p->window && nkp_get_bool(p->window, "isKeyWindow");
+    nkp_leave_family(p);
+    if (owner && p->window) nkp_untie(p, owner);
     while (p->children.first) nkp_close_child(p, &p->children.first);
     if (p->pointer_fixed) CGAssociateMouseAndMouseCursorPosition(1);
     if (p->renderer) p->renderer->call->close(p->renderer);
@@ -43990,6 +48881,8 @@ nk_system_close(struct nk_system *p)
         nkp_send(p->window, "close");
         nkp_send(p->window, "release");
     }
+    if (owner && had_keys)
+        nkp_send_id(owner->window, "makeKeyAndOrderFront:", 0);
     if (p->view) nkp_send(p->view, "release");
     if (p->delegate) nkp_send(p->delegate, "release");
     nk_software_shutdown(p->gui);
@@ -44022,17 +48915,6 @@ nk_system_get_size(const struct nk_system *p, int *width, int *height)
 }
 
 /* ----------------------------------------------------------------- frame */
-
-/* The one of our windows that an event is for, NULL if it is another one. */
-static struct nk_system*
-nkp_receiver(id event)
-{
-    id window = nkp_send(event, "window");
-    id view = window ? nkp_send(window, "contentView") : 0;
-    if (!view || object_getClass(view) != objc_getClass("NeuklearSystemView"))
-        return 0;
-    return nkp_of(view);
-}
 
 static struct nk_vec2
 nkp_mouse_on_screen(void)
@@ -44087,6 +48969,7 @@ static void
 nkp_handle_event(id app, id event)
 {
     const long type = nkp_get_long(event, "type");
+    if (nkp_keep_from_owner(event, type)) return;
     if (type >= 10 && type <= 12) { /* key down, key up, modifiers */
         struct nk_system *p = nkp_receiver(event);
         const unsigned long modifiers =
@@ -44124,6 +49007,7 @@ nk_system_begin_frame(struct nk_system *p)
      * loop below also delivers events of the others, at any time. */
     nkp_start_frame(ctx, &p->frame_start);
     if (!p->input_open) nk_input_begin(ctx); /* the last frame was not ended */
+    nkp_check_interruption(p, ctx);
     nkp_check_text(p);
     /* Neuklear accepts only NK_INPUT_MAX bytes of text per frame. The rest
      * stays in the queue for the next one. */
@@ -44135,7 +49019,8 @@ nk_system_begin_frame(struct nk_system *p)
         nkp_handle_event(app, event);
     }
     nkp_fix_pointer(p);
-    nkp_pad_read(&p->pad, ctx, nkp_get_bool(app, "isActive"));
+    nkp_pad_read(&p->pad, ctx, !p->family.blocked &&
+        nkp_get_bool(p->window, "isKeyWindow"));
     nk_input_end(ctx);
     p->input_open = 0;
     nkp_follow_border(p);
@@ -44158,7 +49043,7 @@ nk_system_end_frame(struct nk_system *p, struct nk_color background)
         !nkp_get_bool(p->window, "isMiniaturized")) {
         /* without windows of their own the panels go back into the main one */
         if (!nkp_update_children(p, &p->children, &p->gui->ctx, background))
-            nk_system_use_dock(p, 0);
+            nkp_give_up_dock(p, &p->children);
         nk_select_surface(&p->gui->ctx, 0);
     }
     p->renderer->call->draw(p->renderer, p->gui, background);
@@ -44166,7 +49051,7 @@ nk_system_end_frame(struct nk_system *p, struct nk_color background)
     objc_autoreleasePoolPop(pool);
     nk_input_begin(&p->gui->ctx);
     p->input_open = 1;
-    nkp_wait_for_next_frame(p->frame_start);
+    nkp_wait_for_next_frame(&p->next_frame);
 }
 
 #else
@@ -44305,7 +49190,11 @@ struct nk_software_x11 {
     unsigned long warp_serial;
 };
 
-/* ----------------------------------------------------------------- frame */
+/*
+ * neuklear_software_x11_frame.h - shows the frame, if possible with memory
+ * shared with the X server. neuklear_software_x11.h includes this file itself,
+ * it is not meant to be included by programs.
+ */
 
 /* Xlib has no user data for error handlers, so this has to be static. It is
  * only used within xl_attach(). */
@@ -44514,7 +49403,11 @@ nk_software_x11_present(struct nk_software_x11 *x)
     XSync(x->display, False);
 }
 
-/* ------------------------------------------------------------------ text */
+/*
+ * neuklear_software_x11_text.h - typed text and the input method.
+ * neuklear_software_x11.h includes this file itself, it is not meant to be
+ * included by programs.
+ */
 
 /* Unicode for the key symbols that matter when there is no input method.
  * Values: keysymdef.h; order of the Cyrillic block: KOI8, RFC 1489. */
@@ -44678,6 +49571,11 @@ xl_open_method(struct nk_software_x11 *x)
     if (wanted && XGetWindowAttributes(x->display, x->window, &now))
         XSelectInput(x->display, x->window, now.your_event_mask | wanted);
 }
+
+/*
+ * neuklear_software_x11_input.h - keys and mouse. neuklear_software_x11.h
+ * includes this file itself, it is not meant to be included by programs.
+ */
 
 /* ------------------------------------------------------------------ keys */
 
@@ -44956,6 +49854,7 @@ xl_button(const XButtonEvent *b, struct nk_software_context *r)
     nk_input_button(&r->ctx, id, px, py, down);
     return 1;
 }
+
 
 /* --------------------------------------------------------------- general */
 
@@ -45277,6 +50176,7 @@ struct nkp_child {
 
 struct nkp_children {
     struct nk_dock *dock; /* its floating windows are the children */
+    struct nk_dock *failed; /* windows could not be made for it */
     struct nkp_child *first; /* the highest one */
     int x, y; /* corner of the main window on the screen */
 };
@@ -45407,16 +50307,134 @@ nkp_locate_dock(struct nkp_children *all, int x, int y, struct nk_rect screen)
     nk_dock_use_windows(all->dock, screen);
 }
 
-/* Puts the windows of the dock before back into the main one. */
-static void
-nkp_use_dock(struct nkp_children *all, struct nk_dock *dock)
+/* Puts the windows of the dock before back into the main one and shows those of
+ * another dock. If "stays", they are where they were on the screen when that dock
+ * was last used, even if the main window has been moved since. The place is as in
+ * nkp_locate_dock(). */
+static int
+nkp_use_dock(struct nkp_children *all, struct nk_dock *dock, int x, int y,
+    struct nk_rect screen, int stays)
 {
-    if (all->dock) nk_dock_use_windows(all->dock, nk_rect(0, 0, 0, 0));
+    struct nk_dock *before = all->dock;
+    struct nkp_child *child;
+    if (dock && dock == all->failed) return 0;
+    all->failed = 0;
+    if (dock == before) return 1;
+    if (before) {
+        nk_dock_use_windows(before, nk_rect(0, 0, 0, 0));
+        before->put_aside = dock != 0;
+        before->corner = nk_vec2((float)all->x, (float)all->y);
+    }
+    /* the numbers of the surfaces are the same in every dock; the old windows
+     * are closed once the new ones are there */
+    for (child = all->first; child; child = child->next) child->surface = -1;
     all->dock = dock;
+    all->x = x;
+    all->y = y;
+    if (!dock) return 1;
+    if (dock->put_aside && stays) {
+        all->x = (int)dock->corner.x;
+        all->y = (int)dock->corner.y;
+    }
+    dock->put_aside = nk_false;
+    nkp_locate_dock(all, x, y, screen);
+    return 1;
+}
+
+/* A window could not be made: the panels go back into the main one. The dock is
+ * remembered, for the program may ask for it again in every frame. */
+static void
+nkp_give_up_dock(struct nk_system *p, struct nkp_children *all)
+{
+    struct nk_dock *dock = all->dock;
+    nk_system_use_dock(p, 0);
+    all->failed = dock;
 }
 
 /*
- * neuklear_system_linux_pad.h - the gamepad, a part of neuklear_system_x11.h.
+ * neuklear_system_owned.h - which window belongs to which. The parts of
+ * neuklear_system.h include this file themselves, it is not meant to be included
+ * by programs.
+ *
+ * Here is what all systems have in common. How a window is tied to another one is
+ * up to the functions declared here, which each system defines.
+ */
+struct nkp_family {
+    struct nk_system *owner;
+    struct nk_system *first, *next; /* the windows it owns; the owner's next one */
+    struct nk_software_context *gui; /* shows the pictures of the owner, or NULL */
+    int blocks;      /* the owner takes no input as long as this one is open */
+    int blocked;     /* by so many windows of its own */
+    int interrupted; /* keys and buttons that are down now go up elsewhere */
+};
+
+static struct nkp_family *nkp_family(struct nk_system *p);
+/* Keeps p above its owner, in the middle of it, and minimises it together with
+ * it. Called before p is visible. */
+static void nkp_tie(struct nk_system *p, struct nk_system *owner);
+/* Makes it a window that belongs to nobody. */
+static void nkp_untie(struct nk_system *p, struct nk_system *owner);
+/* The window takes the mouse and the keys, or it does not. */
+static void nkp_accept_input(struct nk_system *p, int accept);
+/* Everything that is down goes up. */
+static void nkp_release_everything(struct nk_system *p);
+
+static void
+nkp_join_family(struct nk_system *p, struct nk_system *owner, int blocks)
+{
+    struct nkp_family *own = nkp_family(p), *above = nkp_family(owner);
+    own->owner = owner;
+    own->blocks = blocks;
+    own->next = above->first;
+    above->first = p;
+    if (!blocks) return;
+    above->interrupted = 1;
+    if (!above->blocked++) nkp_accept_input(owner, 0);
+}
+
+static void
+nkp_leave_owner(struct nk_system *p)
+{
+    struct nkp_family *own = nkp_family(p), *above;
+    struct nk_system *owner = own->owner, **link;
+    if (!owner) return;
+    above = nkp_family(owner);
+    for (link = &above->first; *link != p;) link = &nkp_family(*link)->next;
+    *link = own->next;
+    own->owner = own->next = 0;
+    if (own->gui) nk_software_share_images(own->gui, 0);
+    own->gui = 0;
+    if (own->blocks && !--above->blocked) nkp_accept_input(owner, 1);
+    own->blocks = 0;
+}
+
+/* Before p is closed: what belongs to it stays open and belongs to nobody. */
+static void
+nkp_leave_family(struct nk_system *p)
+{
+    struct nkp_family *own = nkp_family(p);
+    while (own->first) {
+        struct nk_system *child = own->first;
+        nkp_leave_owner(child);
+        nkp_untie(child, p);
+    }
+    nkp_leave_owner(p);
+}
+
+/* Between nk_input_begin() and nk_input_end(). */
+static void
+nkp_check_interruption(struct nk_system *p, struct nk_context *ctx)
+{
+    struct nkp_family *own = nkp_family(p);
+    if (!own->interrupted) return;
+    own->interrupted = 0;
+    nkp_release_everything(p);
+    nk_input_motion(ctx, -10000, -10000); /* over nothing */
+}
+
+/*
+ * neuklear_system_linux_pad.h - the gamepad. neuklear_system_x11.h includes this file
+ * itself, it is not meant to be included by programs.
  *
  * Read from /dev/input/event*, which the desktop opens for the user who sits at the
  * computer. Other systems with X11 have no gamepad here.
@@ -45625,10 +50643,12 @@ struct nk_system {
     struct nk_software_context *gui;
     struct nkp_renderer *renderer;
     int closing;
-    double frame_start;
+    double frame_start, next_frame;
     Time last_press;
 
     struct nkp_children children;
+    struct nkp_family family;
+    int returned;   /* it takes input again, the mouse may be inside already */
     int hidden;     /* minimised */
     int focus_lost; /* none of our windows has the keyboard */
     int has_focus;
@@ -45638,7 +50658,6 @@ struct nk_system {
     char *copied; /* what other programs get from us */
     int copied_len;
 
-    unsigned char atlas[512 * 512];
 };
 
 /* ----------------------------------------------------------------- files */
@@ -45926,33 +50945,192 @@ nkp_from_child(const struct nk_system *p, XEvent *event)
     return 1;
 }
 
+/* Where the main window and the screen are. */
+static int
+nkp_measure_place(struct nk_system *p, int *x, int *y, struct nk_rect *screen)
+{
+    const Window root = DefaultRootWindow(p->display);
+    Window other;
+    int unused;
+    unsigned int width, height, border, depth;
+    if (!XTranslateCoordinates(p->display, p->window, root, 0, 0, x, y,
+            &other) ||
+        !XGetGeometry(p->display, root, &other, &unused, &unused, &width,
+            &height, &border, &depth)) return 0;
+    *screen = nk_rect(0, 0, (float)width, (float)height);
+    return 1;
+}
+
 /* The main window may have been moved, the screen may have another size. */
 static void
 nkp_follow_main(struct nk_system *p)
 {
-    const Window root = DefaultRootWindow(p->display);
-    Window other;
-    int x, y, unused;
-    unsigned int width, height, border, depth;
-    if (!p->children.dock || p->hidden ||
-        !XTranslateCoordinates(p->display, p->window, root, 0, 0, &x, &y,
-            &other) ||
-        !XGetGeometry(p->display, root, &other, &unused, &unused, &width,
-            &height, &border, &depth)) return;
-    nkp_locate_dock(&p->children, x, y,
-        nk_rect(0, 0, (float)width, (float)height));
+    struct nk_rect screen;
+    int x, y;
+    if (p->children.dock && !p->hidden &&
+        nkp_measure_place(p, &x, &y, &screen))
+        nkp_locate_dock(&p->children, x, y, screen);
 }
 
 NK_API int
 nk_system_use_dock(struct nk_system *p, struct nk_dock *dock)
 {
+    struct nk_rect screen = {0, 0, 0, 0};
+    int x = 0, y = 0;
+    if (!p || (!nkp_measure_place(p, &x, &y, &screen) && dock)) return 0;
+    return nkp_use_dock(&p->children, dock, x, y, screen, 1);
+}
+
+/*
+ * neuklear_system_x11_owned.h - a window that belongs to another one.
+ * neuklear_system_x11.h includes this file itself, it is not meant to be included
+ * by programs.
+ *
+ * The window manager keeps an owned window above its owner and minimises both
+ * together. It is also told that the owner waits, but not every one cares, so
+ * here the owner leaves out the mouse and the keys too. Each window has a
+ * connection of its own to the server.
+ */
+
+static struct nkp_family*
+nkp_family(struct nk_system *p)
+{
+    return &p->family;
+}
+
+static int
+nkp_is_visible(struct nk_system *p)
+{
+    XWindowAttributes look;
+    return XGetWindowAttributes(p->display, p->window, &look) &&
+        look.map_state == IsViewable;
+}
+
+/* The window of the last question in front of p gets the keyboard. */
+static void
+nkp_show_question(struct nk_system *p)
+{
+    struct nk_system *child = p->family.first;
+    while (child && !child->family.blocks) child = child->family.next;
+    if (!child) return;
+    if (child->family.blocked) {
+        nkp_show_question(child);
+        return;
+    }
+    if (!nkp_is_visible(child)) return;
+    XRaiseWindow(child->display, child->window);
+    XSetInputFocus(child->display, child->window, RevertToParent, CurrentTime);
+    XFlush(child->display);
+}
+
+/* An event that a window with a question in front of it leaves out. */
+static int
+nkp_keep_from_owner(struct nk_system *p, const XEvent *event)
+{
+    switch (event->type) {
+    case ButtonPress:
+        nkp_show_question(p);
+        return 1;
+    case KeyPress:
+    case KeyRelease:
+    case ButtonRelease:
+    case MotionNotify:
+    case EnterNotify:
+        return 1;
+    case ClientMessage:
+        return (Atom)event->xclient.data.l[0] == p->close_request;
+    default:
+        return 0;
+    }
+}
+
+static void
+nkp_release_everything(struct nk_system *p)
+{
+    struct nk_context *ctx = &p->gui->ctx;
+    const struct nk_vec2 at = ctx->input.mouse.pos;
+    unsigned int code;
+    int id;
+    for (code = 0; code < 256; ++code) xl_key_up(p->screen, code, p->gui);
+    for (id = 0; id < NK_BUTTON_MAX; ++id)
+        nk_input_button(ctx, (enum nk_buttons)id, (int)at.x, (int)at.y, 0);
+}
+
+/* The middle of the owner, but not above or left of the screen. */
+static void
+nkp_tie(struct nk_system *p, struct nk_system *owner)
+{
+    const Atom kind = XInternAtom(p->display, "_NET_WM_WINDOW_TYPE", False);
+    const Atom dialog = XInternAtom(p->display, "_NET_WM_WINDOW_TYPE_DIALOG",
+        False);
+    const Atom state = XInternAtom(p->display, "_NET_WM_STATE", False);
+    const Atom modal = XInternAtom(p->display, "_NET_WM_STATE_MODAL", False);
+    XSizeHints place;
     Window other;
-    if (!p) return 0;
-    nkp_use_dock(&p->children, dock);
-    XTranslateCoordinates(p->display, p->window,
-        DefaultRootWindow(p->display), 0, 0, &p->children.x, &p->children.y,
-        &other);
-    return 1;
+    int x, y, width, height, own_width, own_height;
+    XSync(owner->display, False); /* the server has to know the owner */
+    XSetTransientForHint(p->display, p->window, owner->window);
+    XChangeProperty(p->display, p->window, kind, XA_ATOM, 32, PropModeReplace,
+        (const unsigned char*)&dialog, 1);
+    if (p->family.blocks)
+        XChangeProperty(p->display, p->window, state, XA_ATOM, 32,
+            PropModeReplace, (const unsigned char*)&modal, 1);
+    if (!XTranslateCoordinates(owner->display, owner->window,
+        DefaultRootWindow(owner->display), 0, 0, &x, &y, &other)) return;
+    nk_system_get_size(owner, &width, &height);
+    nk_system_get_size(p, &own_width, &own_height);
+    x = rfb_max(x + (width - own_width) / 2, 0);
+    y = rfb_max(y + (height - own_height) / 2, 0);
+    memset(&place, 0, sizeof(place));
+    place.flags = USPosition;
+    XSetWMNormalHints(p->display, p->window, &place);
+    XMoveWindow(p->display, p->window, x, y);
+}
+
+static void
+nkp_untie(struct nk_system *p, struct nk_system *owner)
+{
+    (void)owner;
+    XDeleteProperty(p->display, p->window, XA_WM_TRANSIENT_FOR);
+    XFlush(p->display);
+}
+
+/* Our own pointer goes away with the input, so the one of the system comes. */
+static void
+nkp_accept_input(struct nk_system *p, int accept)
+{
+    const struct nkp_child *child;
+    const Cursor cursor = accept ? p->screen->blank : None;
+    XDefineCursor(p->display, p->window, cursor);
+    for (child = p->children.first; child; child = child->next)
+        XDefineCursor(p->display, child->pane.window, cursor);
+    if (accept) {
+        /* what came in the meantime was not meant for us */
+        XEvent event;
+        XSync(p->display, False);
+        while (XCheckMaskEvent(p->display, KeyPressMask | KeyReleaseMask |
+            ButtonPressMask | ButtonReleaseMask | PointerMotionMask, &event)) {}
+        p->returned = 1;
+    } else {
+        nk_style_hide_cursor(&p->gui->ctx);
+    }
+    XFlush(p->display);
+}
+
+/* Before p is closed: its owner gets the keyboard, but only if p has it and not
+ * another program. */
+static void
+nkp_return_focus(struct nk_system *p)
+{
+    struct nk_system *owner = p->family.owner;
+    Window focus = None;
+    int unused;
+    if (!owner || owner->family.blocked > (p->family.blocks ? 1 : 0)) return;
+    XGetInputFocus(p->display, &focus, &unused);
+    if (focus != p->window && !nkp_find_child(p, focus)) return;
+    if (!nkp_is_visible(owner)) return;
+    XSetInputFocus(owner->display, owner->window, RevertToParent, CurrentTime);
+    XSync(owner->display, False);
 }
 
 /*
@@ -46083,14 +51261,19 @@ nkp_open(const char *title, int width, int height, struct nkp_wish *wish)
     if (!p->renderer->call->uses_frame && !nkp_use_opacity(p->screen))
         goto failed;
     frame = nk_software_x11_get_frame(p->screen);
-    p->gui = nk_software_init(frame.pixels, p->atlas, frame.width, frame.height,
+    p->gui = nk_software_init(frame.pixels, 0, frame.width, frame.height,
         frame.pitch, frame.format);
     if (!p->gui) goto failed;
     p->gui->ctx.clip.copy = nkp_copy;
     p->gui->ctx.clip.paste = nkp_paste;
     p->gui->ctx.clip.userdata = nk_handle_ptr(p);
     nk_style_hide_cursor(&p->gui->ctx);
-    p->frame_start = nk_system_time();
+    p->frame_start = p->next_frame = nk_system_time();
+    if (wish->owner) {
+        p->family.blocks = wish->blocks;
+        nkp_tie(p, wish->owner);
+        nkp_join_family(p, wish->owner, wish->blocks);
+    }
     XMapWindow(p->display, p->window);
     return p;
 
@@ -46103,6 +51286,8 @@ NK_API void
 nk_system_close(struct nk_system *p)
 {
     if (!p) return;
+    if (p->window) nkp_return_focus(p);
+    nkp_leave_family(p);
     while (p->children.first) nkp_close_child(p, &p->children.first);
     if (p->renderer) p->renderer->call->close(p->renderer);
     nk_software_shutdown(p->gui);
@@ -46177,6 +51362,7 @@ nkp_handle_event(struct nk_system *p, XEvent *event)
      * layout belongs to no window */
     if (!is_child && window != p->window && event->type != MappingNotify)
         return;
+    if (p->family.blocked && nkp_keep_from_owner(p, event)) return;
     if (event->type == FocusIn) {
         p->focus_lost = 0;
         p->has_focus = 1;
@@ -46203,6 +51389,10 @@ nkp_handle_event(struct nk_system *p, XEvent *event)
         p->copied = 0;
         p->copied_len = 0;
         return;
+    case MotionNotify:
+        if (p->returned) nk_style_show_cursor(&p->gui->ctx);
+        p->returned = 0;
+        break;
     /* Neuklear draws its own pointer, but only while the mouse is over us. */
     case EnterNotify:
         nk_style_show_cursor(&p->gui->ctx);
@@ -46238,6 +51428,7 @@ nk_system_begin_frame(struct nk_system *p)
     nkp_start_frame(&p->gui->ctx, &p->frame_start);
     nk_input_begin(&p->gui->ctx);
     nk_software_x11_begin_input(p->screen, p->gui);
+    nkp_check_interruption(p, &p->gui->ctx);
     while (XPending(p->display)) {
         XEvent event;
         XNextEvent(p->display, &event);
@@ -46245,7 +51436,7 @@ nk_system_begin_frame(struct nk_system *p)
         nkp_handle_event(p, &event);
     }
     nkp_check_focus(p);
-    nkp_pad_read(&p->pad, &p->gui->ctx, p->has_focus);
+    nkp_pad_read(&p->pad, &p->gui->ctx, p->has_focus && !p->family.blocked);
     nk_input_end(&p->gui->ctx);
     nkp_follow_main(p);
     nk_system_get_size(p, &width, &height);
@@ -46262,14 +51453,14 @@ nk_system_end_frame(struct nk_system *p, struct nk_color background)
     if ((p->children.dock || p->children.first) && !p->hidden) {
         /* without windows of their own the panels go back into the main one */
         if (!nkp_update_children(p, &p->children, &p->gui->ctx, background))
-            nk_system_use_dock(p, 0);
+            nkp_give_up_dock(p, &p->children);
         nk_select_surface(&p->gui->ctx, 0);
         if (!p->renderer->call->uses_frame)
             XSync(p->display, False); /* see xl_put_image() */
     }
     p->renderer->call->draw(p->renderer, p->gui, background);
     p->renderer->call->show(p->renderer);
-    nkp_wait_for_next_frame(p->frame_start);
+    nkp_wait_for_next_frame(&p->next_frame);
 }
 
 #endif
@@ -46342,11 +51533,11 @@ nkp_processor_draw_surface(struct nkp_renderer *r,
 /* Renderers with a graphics card take these two as well: they copy the letters and
  * pictures of gui to the card when they are drawn for the first time. */
 static int
-nkp_processor_set_font(struct nkp_renderer *r, struct nk_software_context *gui,
-    const void *ttf, nk_size size, float height)
+nkp_processor_set_fonts(struct nkp_renderer *r, struct nk_software_context *gui,
+    const struct nk_software_font *fonts, int count)
 {
     (void)r;
-    return nk_software_set_font(gui, ttf, size, height);
+    return nk_software_set_fonts(gui, fonts, count);
 }
 
 static struct nk_image
@@ -46372,7 +51563,7 @@ static const struct nkp_renderer_calls nkp_processor_calls = {
     nkp_processor_draw,
     nkp_processor_show,
     nkp_processor_draw_surface,
-    nkp_processor_set_font,
+    nkp_processor_set_fonts,
     nkp_processor_add_image,
     nkp_processor_remove_image
 };
@@ -46413,6 +51604,13 @@ struct nkp_view {
     int left, top, width, height;
 };
 
+/* One corner of a triangle. */
+struct nkp_vertex {
+    float at[2];
+    float uv[2];
+    nk_byte color[4]; /* red, green, blue, opacity; not multiplied */
+};
+
 /* Triangles for the card: struct nkp_vertex and nk_draw_index. */
 struct nkp_mesh {
     const void *corners, *order;
@@ -46423,6 +51621,7 @@ struct nkp_mesh {
 struct nkp_part {
     nk_handle texture;
     int straight; /* its colours are not multiplied by their opacity */
+    int sharp; /* its pixels are squares when it is enlarged */
     struct rfb_box box; /* nothing is drawn outside, never empty */
     unsigned first, count; /* in the order */
 };
@@ -46435,6 +51634,8 @@ struct nkp_card {
     nk_handle letters;
     unsigned letters_number; /* which font it is, see struct rfb_atlas */
     struct nkp_texture *textures;
+    nk_byte *pixels; /* a picture multiplied by its opacity, kept to use it again */
+    nk_size pixels_room;
     int has_memory; /* what nk_convert() makes, kept to use it again */
     struct nk_buffer commands, corners, order;
 #endif
@@ -46452,6 +51653,10 @@ struct nkp_card_calls {
      * for pictures that are shown smaller. The pointer is NULL on failure. */
     nk_handle (*add_texture)(struct nkp_card *card, const nk_byte *rgba,
         int width, int height, int has_smaller);
+    /* New pixels for a texture with smaller copies, of the same size; without them
+     * the copies are out of date. Returns 0 if they are not there. */
+    int (*update_texture)(struct nkp_card *card, nk_handle texture,
+        const nk_byte *rgba, int width, int height, int with_smaller);
     void (*remove_texture)(struct nkp_card *card, nk_handle texture);
     /* The texture of the program that an image means, NULL if there is none. */
     nk_handle (*find_texture)(struct nkp_card *card, nk_handle image);
@@ -46488,6 +51693,8 @@ static void nkp_card_remove_image(struct nkp_renderer *r,
 struct nkp_texture {
     struct nkp_texture *next;
     const struct rfb_picture *picture; /* 0: it was released */
+    unsigned number; /* of the picture when it was copied */
+    int has_smaller; /* the smaller copies belong to these pixels too */
     nk_handle name; /* its pointer is 0 if the card cannot hold it */
 };
 
@@ -46510,25 +51717,57 @@ nkp_update_letters(struct nkp_card *card, const struct rfb_atlas *atlas)
 }
 
 /* Colours are multiplied by their opacity, otherwise the invisible pixels at
- * the edge of a picture would shine through when it is stretched. */
-static nk_handle
-nkp_add_picture(struct nkp_card *card, const struct rfb_picture *p)
+ * the edge of a picture would shine through when it is stretched. Returns NULL
+ * without memory. */
+static const nk_byte*
+nkp_get_pixels(struct nkp_card *card, const struct rfb_picture *p)
 {
     const nk_size size = (nk_size)p->width * (nk_size)p->height * 4;
-    nk_byte *rgba = (nk_byte*)malloc(size);
-    nk_handle name = nk_handle_ptr(0);
+    const nk_byte *from = p->pixels;
+    unsigned all = 255;
+    nk_byte *to;
     nk_size i;
-    if (!rgba) return name;
-    for (i = 0; i < size; i += 4) {
-        const unsigned opacity = p->pixels[i+3];
-        rgba[i] = (nk_byte)rfb_mix(p->pixels[i], 0, opacity);
-        rgba[i+1] = (nk_byte)rfb_mix(p->pixels[i+1], 0, opacity);
-        rgba[i+2] = (nk_byte)rfb_mix(p->pixels[i+2], 0, opacity);
-        rgba[i+3] = (nk_byte)opacity;
+    for (i = 3; i < size; i += 4) all &= from[i];
+    if (all == 255) return from; /* as is usual for a picture that changes */
+    if (card->pixels_room < size) {
+        free(card->pixels);
+        card->pixels = (nk_byte*)malloc(size);
+        card->pixels_room = card->pixels ? size : 0;
     }
-    name = card->call->add_texture(card, rgba, p->width, p->height, 1);
-    free(rgba);
-    return name;
+    to = card->pixels;
+    if (!to) return 0;
+    for (i = 0; i < size; i += 4) {
+        const unsigned opacity = from[i+3];
+        to[i] = (nk_byte)rfb_mix(from[i], 0, opacity);
+        to[i+1] = (nk_byte)rfb_mix(from[i+1], 0, opacity);
+        to[i+2] = (nk_byte)rfb_mix(from[i+2], 0, opacity);
+        to[i+3] = (nk_byte)opacity;
+    }
+    return to;
+}
+
+/* Whether something of the part has fewer pixels than the picture there. */
+static int
+nkp_is_reduced(const struct nkp_card *card, const struct nkp_part *part,
+    int width, int height)
+{
+    const struct nkp_vertex *corners =
+        (const struct nkp_vertex*)nk_buffer_memory_const(&card->corners);
+    const nk_draw_index *order =
+        (const nk_draw_index*)nk_buffer_memory_const(&card->order) + part->first;
+    unsigned i;
+    int side;
+    for (i = 0; i + 2 < part->count; i += 3) {
+        for (side = 0; side < 3; ++side) {
+            const struct nkp_vertex *a = corners + order[i + (unsigned)side];
+            const struct nkp_vertex *b = corners + order[i + (unsigned)(side + 1) % 3];
+            const float x = b->at[0] - a->at[0], y = b->at[1] - a->at[1];
+            const float u = (b->uv[0] - a->uv[0]) * (float)width;
+            const float v = (b->uv[1] - a->uv[1]) * (float)height;
+            if (u * u + v * v > (x * x + y * y) * 1.0001f) return 1;
+        }
+    }
+    return 0;
 }
 
 /* Another picture may get the same address later, so the texture has to be told
@@ -46568,32 +51807,53 @@ nkp_delete_textures(struct nkp_card *card)
     nkp_delete_forgotten(card);
     if (card->letters.ptr) card->call->remove_texture(card, card->letters);
     card->letters = nk_handle_ptr(0);
+    free(card->pixels);
+    card->pixels = 0;
+    card->pixels_room = 0;
 }
 
-/* The texture that an image of the interface means. Its pointer is 0 if there
- * is none. */
+/* The copy of a picture on the card. Its pointer is 0 if there is none. Pictures
+ * that change in every frame get new pixels at the same place, and smaller copies
+ * only where they are needed. */
 static nk_handle
-nkp_find_texture(struct nkp_card *card, const struct nk_software_context *gui,
-    nk_handle image, int *straight)
+nkp_find_copy(struct nkp_card *card, const struct rfb_picture *p, int is_reduced)
 {
-    const struct rfb_picture *p = gui->pictures;
-    struct nkp_texture *t;
-    *straight = 0;
-    if (!image.ptr) return card->letters;
-    while (p && p != image.ptr) p = p->next;
-    if (!p) {
-        *straight = 1;
-        return card->call->find_texture(card, image);
+    struct nkp_texture *t = card->textures;
+    const nk_byte *pixels;
+    while (t && t->picture != p) t = t->next;
+    if (t && t->number == p->number && (t->has_smaller || !is_reduced || !t->name.ptr))
+        return t->name;
+    pixels = nkp_get_pixels(card, p);
+    if (!pixels) return t ? t->name : nk_handle_ptr(0); /* once more in the next frame */
+    if (!t) {
+        t = (struct nkp_texture*)calloc(1, sizeof(*t));
+        if (!t) return nk_handle_ptr(0);
+        t->picture = p;
+        t->next = card->textures;
+        card->textures = t;
     }
-    for (t = card->textures; t; t = t->next)
-        if (t->picture == p) return t->name;
-    t = (struct nkp_texture*)calloc(1, sizeof(*t));
-    if (!t) return nk_handle_ptr(0);
-    t->picture = p;
-    t->name = nkp_add_picture(card, p);
-    t->next = card->textures;
-    card->textures = t;
+    if (!t->name.ptr) {
+        t->name = card->call->add_texture(card, pixels, p->width, p->height, 1);
+        is_reduced = 1; /* it has all of them */
+    } else if (!card->call->update_texture(card, t->name, pixels, p->width, p->height,
+        is_reduced)) return t->name; /* the old view stays */
+    t->number = p->number;
+    t->has_smaller = is_reduced;
     return t->name;
+}
+
+/* The texture that an image of the interface means and how it is drawn. */
+static void
+nkp_find_texture(struct nkp_card *card, const struct nk_software_context *gui,
+    nk_handle image, struct nkp_part *part)
+{
+    const struct rfb_picture *p = image.ptr ? rfb_find_picture(gui, image.ptr) : 0;
+    part->straight = image.ptr && !p; /* one of the program */
+    part->sharp = p && p->sharp;
+    if (!image.ptr) part->texture = card->letters;
+    else if (p) part->texture = nkp_find_copy(card, p,
+        nkp_is_reduced(card, part, p->width, p->height));
+    else part->texture = card->call->find_texture(card, image);
 }
 
 /*
@@ -46604,12 +51864,6 @@ nkp_find_texture(struct nkp_card *card, const struct nk_software_context *gui,
  * A floating window of a dock is drawn on the card and read back into memory:
  * this way it is shown like in a window without a graphics card.
  */
-
-struct nkp_vertex {
-    float at[2];
-    float uv[2];
-    nk_byte color[4]; /* red, green, blue, opacity; not multiplied */
-};
 
 static void
 nkp_start_card(struct nkp_card *card)
@@ -46729,8 +51983,7 @@ nkp_draw_parts(struct nkp_card *card, struct nk_software_context *gui,
             rfb_int(r.x) - view->left, rfb_int(r.y) - view->top,
             rfb_int(r.x + r.w) - view->left, rfb_int(r.y + r.h) - view->top));
         if (rfb_is_empty(part.box)) continue;
-        part.texture = nkp_find_texture(card, gui, command->texture,
-            &part.straight);
+        nkp_find_texture(card, gui, command->texture, &part);
         if (part.texture.ptr) card->call->draw(card, &part);
     }
 }
@@ -46825,7 +52078,7 @@ static const struct nkp_renderer_calls nkp_card_calls_of_window = {
     nkp_card_draw,
     nkp_card_show,
     nkp_card_draw_surface,
-    nkp_processor_set_font,
+    nkp_processor_set_fonts,
     nkp_processor_add_image,
     nkp_card_remove_image
 };
@@ -47451,6 +52704,7 @@ enum {
     NKP_GL_FLOAT = 0x1406,
     NKP_GL_RGBA = 0x1908,
     NKP_GL_FILL = 0x1B02,
+    NKP_GL_NEAREST = 0x2600,
     NKP_GL_LINEAR = 0x2601,
     NKP_GL_LINEAR_MIPMAP_LINEAR = 0x2703,
     NKP_GL_TEXTURE_MAG_FILTER = 0x2800,
@@ -47825,12 +53079,23 @@ nkp_gl_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
         NKP_GL_CLAMP_TO_EDGE);
     f->TexParameteri(NKP_GL_TEXTURE_2D, NKP_GL_TEXTURE_WRAP_T,
         NKP_GL_CLAMP_TO_EDGE);
-    f->TexParameteri(NKP_GL_TEXTURE_2D, NKP_GL_TEXTURE_MAG_FILTER,
-        NKP_GL_LINEAR);
     f->TexParameteri(NKP_GL_TEXTURE_2D, NKP_GL_TEXTURE_MIN_FILTER,
         has_smaller ? NKP_GL_LINEAR_MIPMAP_LINEAR : NKP_GL_LINEAR);
     if (has_smaller) f->GenerateMipmap(NKP_GL_TEXTURE_2D);
     return nk_handle_id((int)name);
+}
+
+static int
+nkp_gl_update_texture(struct nkp_card *card, nk_handle texture, const nk_byte *rgba,
+    int width, int height, int with_smaller)
+{
+    const struct nkp_gl_functions *f = &((struct nkp_gl*)card)->call;
+    f->BindTexture(NKP_GL_TEXTURE_2D, (unsigned)texture.id);
+    f->PixelStorei(NKP_GL_UNPACK_ROW_LENGTH, 0);
+    f->TexSubImage2D(NKP_GL_TEXTURE_2D, 0, 0, 0, width, height, NKP_GL_RGBA,
+        NKP_GL_UNSIGNED_BYTE, rgba);
+    if (with_smaller) f->GenerateMipmap(NKP_GL_TEXTURE_2D);
+    return 1;
 }
 
 static void
@@ -47916,6 +53181,9 @@ nkp_gl_draw(struct nkp_card *card, const struct nkp_part *part)
     const struct nkp_gl_functions *f = &gl->call;
     const struct rfb_box *b = &part->box;
     f->BindTexture(NKP_GL_TEXTURE_2D, (unsigned)part->texture.id);
+    if (!part->straight) /* that of the program stays as it is */
+        f->TexParameteri(NKP_GL_TEXTURE_2D, NKP_GL_TEXTURE_MAG_FILTER,
+            part->sharp ? NKP_GL_NEAREST : NKP_GL_LINEAR);
     f->Uniform1i(gl->straight_place, part->straight);
     f->Scissor(b->x0, gl->is_in_memory ? b->y0 : gl->view.height - b->y1,
         b->x1 - b->x0, b->y1 - b->y0);
@@ -48103,6 +53371,7 @@ static const struct nkp_card_calls nkp_gl_calls = {
 #ifdef NK_INCLUDE_VERTEX_BUFFER_OUTPUT
     ,
     nkp_gl_add_texture,
+    nkp_gl_update_texture,
     nkp_gl_remove_texture,
     nkp_gl_find_texture,
     nkp_gl_start_view,
@@ -48183,35 +53452,46 @@ nkp_count_levels(int width, int height)
     return count;
 }
 
-/* To be halved again and again; release it with free(). */
-static nk_byte*
-nkp_copy_level(const nk_byte *rgba, int width, int height)
+/* The picture, then one smaller copy after the other. */
+struct nkp_level {
+    const nk_byte *pixels;
+    int width, height;
+    nk_byte *room; /* for the copies; release it with free() */
+};
+
+/* Begins with the picture itself. Returns 0 without memory for the copies. */
+static int
+nkp_first_level(struct nkp_level *l, const nk_byte *rgba, int width, int height,
+    int count)
 {
-    const nk_size size = (nk_size)width * (nk_size)height * 4;
-    nk_byte *copy = (nk_byte*)malloc(size);
-    if (copy) memcpy(copy, rgba, size);
-    return copy;
+    l->pixels = rgba;
+    l->width = width;
+    l->height = height;
+    l->room = count > 1 ? (nk_byte*)malloc((nk_size)rfb_max(width / 2, 1) *
+        (nk_size)rfb_max(height / 2, 1) * 4) : 0;
+    return count < 2 || l->room;
 }
 
-/* Turns a level into the next one, at the same place in memory. */
+/* Goes on to the next one, half as large. */
 static void
-nkp_halve_level(nk_byte *rgba, int *width, int *height)
+nkp_next_level(struct nkp_level *l)
 {
-    const int w = *width, h = *height;
+    const int w = l->width, h = l->height;
     const int half_w = rfb_max(w / 2, 1), half_h = rfb_max(h / 2, 1);
-    nk_byte *to = rgba;
+    const int next = w > 1 ? 4 : 0;
+    nk_byte *to = l->room; /* it may lie over the pixels, but never ahead of them */
     int x, y, i;
     for (y = 0; y < half_h; ++y) {
-        const nk_byte *upper = rgba + (nk_size)(y * 2) * (nk_size)w * 4;
+        const nk_byte *upper = l->pixels + (nk_size)(y * 2) * (nk_size)w * 4;
         const nk_byte *lower = upper + (h > 1 ? (nk_size)w * 4 : 0);
-        const int next = w > 1 ? 4 : 0;
         for (x = 0; x < half_w; ++x, upper += 8, lower += 8)
             for (i = 0; i < 4; ++i)
                 *to++ = (nk_byte)((upper[i] + upper[i+next] + lower[i] +
                     lower[i+next] + 2) / 4);
     }
-    *width = half_w;
-    *height = half_h;
+    l->pixels = l->room;
+    l->width = half_w;
+    l->height = half_h;
 }
 
 #endif
@@ -48434,6 +53714,9 @@ struct nkp_d3d9 {
     UINT corners_room, order_room;
     UINT corner_count;
 
+    IDirect3DTexture9 *source; /* the pixels of a texture on their way to the card */
+    int source_width, source_height;
+
     /* a view that goes into memory: drawn into one, copied into the other */
     IDirect3DSurface9 *picture, *copy;
     int width, height;
@@ -48459,6 +53742,7 @@ nkp_d3d9_close(struct nkp_card *card)
     NKP_RELEASE(d->picture);
     NKP_RELEASE(d->copy);
     NKP_RELEASE(d->corners);
+    NKP_RELEASE(d->source);
     NKP_RELEASE(d->order);
     NKP_RELEASE(d->pixels[0]);
     NKP_RELEASE(d->pixels[1]);
@@ -48522,42 +53806,86 @@ nkp_d3d9_add_device(struct nkp_d3d9 *d, HWND window)
  * included by programs.
  */
 
+/* The memory that a texture is filled from. It is kept: the next picture often has
+ * the same size, above all one that changes in every frame. */
+static IDirect3DTexture9*
+nkp_d3d9_get_source(struct nkp_d3d9 *d, int width, int height)
+{
+    if (d->source && d->source_width == width && d->source_height == height)
+        return d->source;
+    NKP_RELEASE(d->source);
+    if (FAILED(NKP_COM(d->device, CreateTexture, (UINT)width, (UINT)height,
+        0 /* with all smaller copies */, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM,
+        &d->source, 0))) d->source = 0;
+    d->source_width = width;
+    d->source_height = height;
+    return d->source;
+}
+
+static int
+nkp_d3d9_copy_level(struct nkp_d3d9 *d, IDirect3DTexture9 *source,
+    IDirect3DTexture9 *texture, const struct nkp_level *l, UINT number)
+{
+    IDirect3DSurface9 *from = 0, *to = 0;
+    D3DLOCKED_RECT memory;
+    int x, y, ok;
+    if (FAILED(NKP_COM(source, LockRect, number, &memory, 0, 0))) return 0;
+    for (y = 0; y < l->height; ++y) {
+        const nk_byte *pixel = l->pixels + (nk_size)y * (nk_size)l->width * 4;
+        nk_byte *row = (nk_byte*)memory.pBits + (nk_ptr)y * memory.Pitch;
+        for (x = 0; x < l->width; ++x, row += 4, pixel += 4) {
+            row[0] = pixel[2];
+            row[1] = pixel[1];
+            row[2] = pixel[0];
+            row[3] = pixel[3];
+        }
+    }
+    NKP_COM(source, UnlockRect, number);
+    ok = SUCCEEDED(NKP_COM(source, GetSurfaceLevel, number, &from)) &&
+        SUCCEEDED(NKP_COM(texture, GetSurfaceLevel, number, &to)) &&
+        SUCCEEDED(NKP_COM(d->device, UpdateSurface, from, 0, to, 0));
+    NKP_RELEASE(from);
+    NKP_RELEASE(to);
+    return ok;
+}
+
+static int
+nkp_d3d9_fill(struct nkp_d3d9 *d, IDirect3DTexture9 *texture, const nk_byte *rgba,
+    int width, int height, int levels)
+{
+    IDirect3DTexture9 *source = nkp_d3d9_get_source(d, width, height);
+    struct nkp_level l;
+    int i, ok = 1;
+    if (!source || !nkp_first_level(&l, rgba, width, height, levels)) return 0;
+    for (i = 0; i < levels && ok; ++i) {
+        if (i) nkp_next_level(&l);
+        ok = nkp_d3d9_copy_level(d, source, texture, &l, (UINT)i);
+    }
+    free(l.room);
+    return ok;
+}
+
 static nk_handle
 nkp_d3d9_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
     int height, int has_smaller)
 {
     struct nkp_d3d9 *d = (struct nkp_d3d9*)card;
     const int levels = has_smaller ? nkp_count_levels(width, height) : 1;
-    IDirect3DTexture9 *texture = 0, *source = 0;
-    nk_byte *level = nkp_copy_level(rgba, width, height);
-    int i, x, y, ok = level &&
-        SUCCEEDED(NKP_COM(d->device, CreateTexture, (UINT)width, (UINT)height,
-            (UINT)levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM, &source, 0)) &&
-        SUCCEEDED(NKP_COM(d->device, CreateTexture, (UINT)width, (UINT)height,
-            (UINT)levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &texture, 0));
-    for (i = 0; i < levels && ok; ++i) {
-        D3DLOCKED_RECT to;
-        ok = SUCCEEDED(NKP_COM(source, LockRect, (UINT)i, &to, 0, 0));
-        if (!ok) break;
-        for (y = 0; y < height; ++y) {
-            const nk_byte *from = level + (nk_size)y * (nk_size)width * 4;
-            nk_byte *row = (nk_byte*)to.pBits + (nk_ptr)y * to.Pitch;
-            for (x = 0; x < width; ++x, row += 4, from += 4) {
-                row[0] = from[2];
-                row[1] = from[1];
-                row[2] = from[0];
-                row[3] = from[3];
-            }
-        }
-        NKP_COM(source, UnlockRect, (UINT)i);
-        nkp_halve_level(level, &width, &height);
-    }
-    ok = ok && SUCCEEDED(NKP_COM(d->device, UpdateTexture,
-        (IDirect3DBaseTexture9*)source, (IDirect3DBaseTexture9*)texture));
-    NKP_RELEASE(source);
-    if (!ok) NKP_RELEASE(texture);
-    free(level);
+    IDirect3DTexture9 *texture = 0;
+    if (FAILED(NKP_COM(d->device, CreateTexture, (UINT)width, (UINT)height,
+        (UINT)levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &texture, 0)))
+        return nk_handle_ptr(0);
+    if (!nkp_d3d9_fill(d, texture, rgba, width, height, levels))
+        NKP_RELEASE(texture);
     return nk_handle_ptr(texture);
+}
+
+static int
+nkp_d3d9_update_texture(struct nkp_card *card, nk_handle texture,
+    const nk_byte *rgba, int width, int height, int with_smaller)
+{
+    return nkp_d3d9_fill((struct nkp_d3d9*)card, (IDirect3DTexture9*)texture.ptr,
+        rgba, width, height, with_smaller ? nkp_count_levels(width, height) : 1);
 }
 
 static void
@@ -48673,8 +54001,7 @@ nkp_d3d9_set_state(struct nkp_d3d9 *d, int is_in_memory)
     static const struct {D3DSAMPLERSTATETYPE what; DWORD value;} samplers[] = {
         {D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP},
         {D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP},
-        {D3DSAMP_MINFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MAGFILTER, D3DTEXF_LINEAR},
-        {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPMAPLODBIAS, 0},
+        {D3DSAMP_MINFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPFILTER, D3DTEXF_LINEAR}, {D3DSAMP_MIPMAPLODBIAS, 0},
         {D3DSAMP_MAXMIPLEVEL, 0}, {D3DSAMP_SRGBTEXTURE, FALSE}
     };
     D3DVIEWPORT9 all;
@@ -48744,6 +54071,8 @@ nkp_d3d9_draw(struct nkp_card *card, const struct nkp_part *part)
     NKP_COM(d->device, SetPixelShader, d->pixels[part->straight]);
     NKP_COM(d->device, SetTexture, 0,
         (IDirect3DBaseTexture9*)part->texture.ptr);
+    NKP_COM(d->device, SetSamplerState, 0, D3DSAMP_MAGFILTER,
+        part->sharp ? D3DTEXF_POINT : D3DTEXF_LINEAR);
     NKP_COM(d->device, DrawIndexedPrimitive, D3DPT_TRIANGLELIST, 0, 0,
         d->corner_count, part->first, part->count / 3);
 }
@@ -48779,6 +54108,7 @@ static const struct nkp_card_calls nkp_d3d9_calls = {
     nkp_d3d9_begin,
     nkp_d3d9_show,
     nkp_d3d9_add_texture,
+    nkp_d3d9_update_texture,
     nkp_d3d9_remove_texture,
     nkp_d3d9_find_texture,
     nkp_d3d9_start_view,
@@ -48833,7 +54163,7 @@ struct nkp_d3d11 {
     ID3D11InputLayout *layout;
     ID3D11VertexShader *vertices;
     ID3D11PixelShader *pixels[2]; /* the second for straight colours */
-    ID3D11SamplerState *sampler;
+    ID3D11SamplerState *samplers[2]; /* the second for sharp pictures */
     ID3D11BlendState *blending;
     ID3D11RasterizerState *raster;
     ID3D11DepthStencilState *no_depth;
@@ -48899,7 +54229,8 @@ nkp_d3d11_close(struct nkp_card *card)
     NKP_RELEASE(d->no_depth);
     NKP_RELEASE(d->raster);
     NKP_RELEASE(d->blending);
-    NKP_RELEASE(d->sampler);
+    NKP_RELEASE(d->samplers[0]);
+    NKP_RELEASE(d->samplers[1]);
     NKP_RELEASE(d->pixels[0]);
     NKP_RELEASE(d->pixels[1]);
     NKP_RELEASE(d->vertices);
@@ -49050,9 +54381,12 @@ nkp_d3d11_add_states(struct nkp_d3d11 *d)
     depth.BackFace = depth.FrontFace;
 
     d->place = nkp_d3d11_add_buffer(d, 16, D3D11_BIND_CONSTANT_BUFFER);
+    if (FAILED(NKP_COM(d->device, CreateSamplerState, &sampler,
+        &d->samplers[0]))) return 0;
+    sampler.Filter = D3D11_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR;
     return d->place &&
         SUCCEEDED(NKP_COM(d->device, CreateSamplerState, &sampler,
-            &d->sampler)) &&
+            &d->samplers[1])) &&
         SUCCEEDED(NKP_COM(d->device, CreateBlendState, &blending,
             &d->blending)) &&
         SUCCEEDED(NKP_COM(d->device, CreateRasterizerState, &raster,
@@ -49067,6 +54401,23 @@ nkp_d3d11_add_states(struct nkp_d3d11 *d)
  * included by programs.
  */
 
+/* Without memory for the smaller copies it returns 0 and changes nothing. */
+static int
+nkp_d3d11_fill_texture(struct nkp_d3d11 *d, ID3D11Resource *texture, const nk_byte *rgba,
+    int width, int height, int levels)
+{
+    struct nkp_level l;
+    int i;
+    if (!nkp_first_level(&l, rgba, width, height, levels)) return 0;
+    for (i = 0; i < levels; ++i) {
+        if (i) nkp_next_level(&l);
+        NKP_COM(d->context, UpdateSubresource, texture, (UINT)i, 0, l.pixels,
+            (UINT)l.width * 4u, 0);
+    }
+    free(l.room);
+    return 1;
+}
+
 /* A texture is known by its view, as for the program. */
 static nk_handle
 nkp_d3d11_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
@@ -49077,8 +54428,6 @@ nkp_d3d11_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
     ID3D11ShaderResourceView *view = 0;
     ID3D11Texture2D *texture = 0;
     D3D11_TEXTURE2D_DESC form;
-    nk_byte *level;
-    int i;
     memset(&form, 0, sizeof(form));
     form.Width = (UINT)width;
     form.Height = (UINT)height;
@@ -49086,20 +54435,26 @@ nkp_d3d11_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
     form.ArraySize = form.SampleDesc.Count = 1;
     form.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     form.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    level = nkp_copy_level(rgba, width, height);
-    if (level && SUCCEEDED(NKP_COM(d->device, CreateTexture2D, &form, 0,
-        &texture))) {
-        for (i = 0; i < levels; ++i) {
-            NKP_COM(d->context, UpdateSubresource, (ID3D11Resource*)texture,
-                (UINT)i, 0, level, (UINT)width * 4u, 0);
-            nkp_halve_level(level, &width, &height);
-        }
+    if (SUCCEEDED(NKP_COM(d->device, CreateTexture2D, &form, 0, &texture)) &&
+        nkp_d3d11_fill_texture(d, (ID3D11Resource*)texture, rgba, width, height, levels))
         NKP_COM(d->device, CreateShaderResourceView, (ID3D11Resource*)texture,
             0, &view);
-    }
     NKP_RELEASE(texture); /* the view keeps it */
-    free(level);
     return nk_handle_ptr(view);
+}
+
+static int
+nkp_d3d11_update_texture(struct nkp_card *card, nk_handle texture,
+    const nk_byte *rgba, int width, int height, int with_smaller)
+{
+    ID3D11ShaderResourceView *view = (ID3D11ShaderResourceView*)texture.ptr;
+    ID3D11Resource *resource = 0;
+    int ok;
+    NKP_COM(view, GetResource, &resource);
+    ok = nkp_d3d11_fill_texture((struct nkp_d3d11*)card, resource, rgba, width, height,
+        with_smaller ? nkp_count_levels(width, height) : 1);
+    NKP_RELEASE(resource);
+    return ok;
 }
 
 static void
@@ -49275,7 +54630,6 @@ nkp_d3d11_start_view(struct nkp_card *card, const struct nkp_view *view,
         DXGI_FORMAT_R16_UINT : DXGI_FORMAT_R32_UINT, 0);
     NKP_COM(d->context, VSSetShader, d->vertices, 0, 0);
     NKP_COM(d->context, VSSetConstantBuffers, 0, 1, &d->place);
-    NKP_COM(d->context, PSSetSamplers, 0, 1, &d->sampler);
     NKP_COM(d->context, RSSetState, d->raster);
     NKP_COM(d->context, OMSetBlendState, d->blending, 0, 0xFFFFFFFFu);
     NKP_COM(d->context, OMSetDepthStencilState, d->no_depth, 0);
@@ -49296,6 +54650,7 @@ nkp_d3d11_draw(struct nkp_card *card, const struct nkp_part *part)
     NKP_COM(d->context, RSSetScissorRects, 1, &box);
     NKP_COM(d->context, PSSetShader, d->pixels[part->straight], 0, 0);
     NKP_COM(d->context, PSSetShaderResources, 0, 1, &texture);
+    NKP_COM(d->context, PSSetSamplers, 0, 1, &d->samplers[part->sharp]);
     NKP_COM(d->context, DrawIndexed, part->count, part->first, 0);
 }
 
@@ -49339,6 +54694,7 @@ static const struct nkp_card_calls nkp_d3d11_calls = {
     nkp_d3d11_begin,
     nkp_d3d11_show,
     nkp_d3d11_add_texture,
+    nkp_d3d11_update_texture,
     nkp_d3d11_remove_texture,
     nkp_d3d11_find_texture,
     nkp_d3d11_start_view,
@@ -49418,11 +54774,13 @@ struct nkp_d3d12 {
     ID3D12GraphicsCommandList *list, *aside_list;
     ID3D12CommandAllocator *upload_allocator;
     ID3D12GraphicsCommandList *upload_list;
+    struct nkp_d3d12_buffer upload; /* for pictures that change */
     int frame;
     int is_open; /* between nkp_d3d12_begin() and nkp_d3d12_show() */
 
     ID3D12DescriptorHeap *targets, *depths, *views;
-    UINT target_step, view_step; /* from one descriptor to the next */
+    ID3D12DescriptorHeap *samplers; /* the second for sharp pictures */
+    UINT target_step, view_step, sampler_step; /* from one descriptor to the next */
     ID3D12Resource *back[NKP_D3D12_FRAMES], *depth;
     int width, height;
 
@@ -49774,24 +55132,49 @@ nkp_d3d12_add_heaps(struct nkp_d3d12 *d)
     return d->targets && d->depths && d->views;
 }
 
+static int
+nkp_d3d12_add_samplers(struct nkp_d3d12 *d)
+{
+    D3D12_SAMPLER_DESC sampler;
+    d->samplers = nkp_d3d12_new_heap(d, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 2,
+        D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE);
+    if (!d->samplers) return 0;
+    d->sampler_step = NKP_COM(d->device, GetDescriptorHandleIncrementSize,
+        D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    memset(&sampler, 0, sizeof(sampler));
+    sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+    sampler.AddressU = sampler.AddressV = sampler.AddressW =
+        D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    sampler.MaxLOD = D3D12_FLOAT32_MAX;
+    NKP_COM(d->device, CreateSampler, &sampler,
+        nkp_d3d12_slot(d->samplers, d->sampler_step, 0));
+    sampler.Filter = D3D12_FILTER_MIN_LINEAR_MAG_POINT_MIP_LINEAR;
+    NKP_COM(d->device, CreateSampler, &sampler,
+        nkp_d3d12_slot(d->samplers, d->sampler_step, 1));
+    return 1;
+}
+
 /* ---------------------------------------------------------------- shaders */
 
-/* What the shaders get: four numbers for the place, one texture. */
+/* What the shaders get: four numbers for the place, one texture and how it is
+ * read. */
 static int
 nkp_d3d12_add_root(struct nkp_d3d12 *d)
 {
     PFN_D3D12_SERIALIZE_ROOT_SIGNATURE serialize =
         (PFN_D3D12_SERIALIZE_ROOT_SIGNATURE)nkp_d3d_function("d3d12.dll",
         "D3D12SerializeRootSignature");
-    D3D12_DESCRIPTOR_RANGE texture;
-    D3D12_ROOT_PARAMETER parts[2];
-    D3D12_STATIC_SAMPLER_DESC sampler;
+    D3D12_DESCRIPTOR_RANGE texture, sampler;
+    D3D12_ROOT_PARAMETER parts[3];
     D3D12_ROOT_SIGNATURE_DESC form;
     ID3DBlob *data = 0;
     int ok;
     memset(&texture, 0, sizeof(texture));
     texture.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
     texture.NumDescriptors = 1;
+    sampler = texture;
+    sampler.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
     memset(parts, 0, sizeof(parts));
     parts[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
     parts[0].Constants.Num32BitValues = 4;
@@ -49800,18 +55183,11 @@ nkp_d3d12_add_root(struct nkp_d3d12 *d)
     parts[1].DescriptorTable.NumDescriptorRanges = 1;
     parts[1].DescriptorTable.pDescriptorRanges = &texture;
     parts[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    memset(&sampler, 0, sizeof(sampler));
-    sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-    sampler.AddressU = sampler.AddressV = sampler.AddressW =
-        D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-    sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-    sampler.MaxLOD = D3D12_FLOAT32_MAX;
-    sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    parts[2] = parts[1];
+    parts[2].DescriptorTable.pDescriptorRanges = &sampler;
     memset(&form, 0, sizeof(form));
-    form.NumParameters = 2;
+    form.NumParameters = 3;
     form.pParameters = parts;
-    form.NumStaticSamplers = 1;
-    form.pStaticSamplers = &sampler;
     form.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     ok = serialize && SUCCEEDED(serialize(&form, D3D_ROOT_SIGNATURE_VERSION_1,
             &data, 0)) &&
@@ -49910,6 +55286,7 @@ nkp_d3d12_close(struct nkp_card *card)
     for (i = 0; i < NKP_D3D12_FRAMES; ++i) nkp_d3d12_remove_place(&d->frames[i]);
     nkp_d3d12_remove_place(&d->aside);
     nkp_d3d12_remove_buffer(&d->copy);
+    nkp_d3d12_remove_buffer(&d->upload);
     NKP_RELEASE(d->picture);
     nkp_d3d12_remove_targets(d);
     for (i = 0; i < 4; ++i) NKP_RELEASE(d->pipelines[i / 2][i % 2]);
@@ -49917,6 +55294,7 @@ nkp_d3d12_close(struct nkp_card *card)
     NKP_RELEASE(d->targets);
     NKP_RELEASE(d->depths);
     NKP_RELEASE(d->views);
+    NKP_RELEASE(d->samplers);
     NKP_RELEASE(d->chain);
     NKP_RELEASE(d->fence);
     NKP_RELEASE(d->queue);
@@ -50019,16 +55397,27 @@ nkp_d3d12_show(struct nkp_card *card)
 
 #define NKP_D3D12_LEVELS 16
 
-/* Copies all levels into the buffer and from there into the texture. */
-static void
-nkp_d3d12_upload(struct nkp_d3d12 *d, ID3D12Resource *texture,
-    const struct nkp_d3d12_buffer *buffer,
-    const D3D12_PLACED_SUBRESOURCE_FOOTPRINT *places, int levels,
-    nk_byte *level, int width, int height)
+/* Copies the levels into the buffer and from there into the texture. Returns 0 and
+ * changes nothing without memory. */
+static int
+nkp_d3d12_upload(struct nkp_d3d12 *d, ID3D12Resource *texture, int is_new,
+    struct nkp_d3d12_buffer *buffer, const nk_byte *rgba, int width, int height,
+    int levels)
 {
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT places[NKP_D3D12_LEVELS];
+    const D3D12_RESOURCE_DESC form = nkp_d3d12_describe_texture(width, height,
+        levels, DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_NONE);
     D3D12_TEXTURE_COPY_LOCATION from, to;
+    struct nkp_level l;
+    UINT64 size = 0;
     int i, y;
+    NKP_COM(d->device, GetCopyableFootprints, &form, 0, (UINT)levels, 0, places,
+        0, 0, &size);
+    if (size > 0x7FFFFFFFu || !nkp_d3d12_make_room(d, buffer, (nk_size)size, 0) ||
+        !nkp_first_level(&l, rgba, width, height, levels)) return 0;
     nkp_d3d12_reopen(d->upload_list, d->upload_allocator);
+    if (!is_new) nkp_d3d12_change(d->upload_list, texture,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
     memset(&from, 0, sizeof(from));
     memset(&to, 0, sizeof(to));
     from.pResource = buffer->resource;
@@ -50036,20 +55425,23 @@ nkp_d3d12_upload(struct nkp_d3d12 *d, ID3D12Resource *texture,
     to.pResource = texture;
     to.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     for (i = 0; i < levels; ++i) {
-        const nk_size row = (nk_size)width * 4;
-        for (y = 0; y < height; ++y)
+        nk_size row;
+        if (i) nkp_next_level(&l);
+        row = (nk_size)l.width * 4;
+        for (y = 0; y < l.height; ++y)
             memcpy((char*)buffer->at + places[i].Offset +
                 (nk_size)y * places[i].Footprint.RowPitch,
-                level + (nk_size)y * row, row);
+                l.pixels + (nk_size)y * row, row);
         from.PlacedFootprint = places[i];
         to.SubresourceIndex = (UINT)i;
         NKP_COM(d->upload_list, CopyTextureRegion, &to, 0, 0, 0, &from, 0);
-        nkp_halve_level(level, &width, &height);
     }
+    free(l.room);
     nkp_d3d12_change(d->upload_list, texture, D3D12_RESOURCE_STATE_COPY_DEST,
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     nkp_d3d12_send(d, d->upload_list);
     nkp_d3d12_wait(d, nkp_d3d12_mark(d));
+    return 1;
 }
 
 static nk_handle
@@ -50058,31 +55450,32 @@ nkp_d3d12_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
 {
     struct nkp_d3d12 *d = (struct nkp_d3d12*)card;
     const int levels = has_smaller ? nkp_count_levels(width, height) : 1;
-    D3D12_PLACED_SUBRESOURCE_FOOTPRINT places[NKP_D3D12_LEVELS];
     D3D12_RESOURCE_DESC form;
-    ID3D12Resource *texture = 0;
+    ID3D12Resource *texture;
     struct nkp_d3d12_buffer buffer;
-    nk_byte *level;
-    UINT64 size = 0;
     if (levels > NKP_D3D12_LEVELS ||
         width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
         height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) return nk_handle_ptr(0);
     memset(&buffer, 0, sizeof(buffer));
     form = nkp_d3d12_describe_texture(width, height, levels,
         DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_NONE);
-    NKP_COM(d->device, GetCopyableFootprints, &form, 0, (UINT)levels, 0, places,
-        0, 0, &size);
-    level = nkp_copy_level(rgba, width, height);
-    if (level && size <= 0x7FFFFFFFu &&
-        nkp_d3d12_make_room(d, &buffer, (nk_size)size, 0)) {
-        texture = nkp_d3d12_new_resource(d, &form, D3D12_HEAP_TYPE_DEFAULT,
-            D3D12_RESOURCE_STATE_COPY_DEST, 0);
-        if (texture) nkp_d3d12_upload(d, texture, &buffer, places, levels,
-            level, width, height);
-    }
+    texture = nkp_d3d12_new_resource(d, &form, D3D12_HEAP_TYPE_DEFAULT,
+        D3D12_RESOURCE_STATE_COPY_DEST, 0);
+    if (texture && !nkp_d3d12_upload(d, texture, 1, &buffer, rgba, width, height,
+        levels)) NKP_RELEASE(texture);
     nkp_d3d12_remove_buffer(&buffer);
-    free(level);
     return nk_handle_ptr(texture);
+}
+
+/* The queue does one thing after the other, so what is drawn already keeps the old
+ * pixels. The buffer stays for the next time. */
+static int
+nkp_d3d12_update_texture(struct nkp_card *card, nk_handle texture,
+    const nk_byte *rgba, int width, int height, int with_smaller)
+{
+    struct nkp_d3d12 *d = (struct nkp_d3d12*)card;
+    return nkp_d3d12_upload(d, (ID3D12Resource*)texture.ptr, 0, &d->upload, rgba,
+        width, height, with_smaller ? nkp_count_levels(width, height) : 1);
 }
 
 static void
@@ -50139,6 +55532,7 @@ nkp_d3d12_start_view(struct nkp_card *card, const struct nkp_view *view,
     ID3D12GraphicsCommandList *list = is_in_memory ? d->aside_list : d->list;
     D3D12_VERTEX_BUFFER_VIEW corners;
     D3D12_INDEX_BUFFER_VIEW order;
+    ID3D12DescriptorHeap *heaps[2];
     float place[4];
     if (!is_in_memory && !d->is_open) return 0;
     if (!nkp_d3d12_make_room(d, &to->corners, mesh->corners_size, 0) ||
@@ -50166,7 +55560,9 @@ nkp_d3d12_start_view(struct nkp_card *card, const struct nkp_view *view,
     order.Format = sizeof(nk_draw_index) == 2 ? DXGI_FORMAT_R16_UINT :
         DXGI_FORMAT_R32_UINT;
     nkp_get_place(view, 0, place);
-    NKP_COM(list, SetDescriptorHeaps, 1, &d->views);
+    heaps[0] = d->views;
+    heaps[1] = d->samplers;
+    NKP_COM(list, SetDescriptorHeaps, 2, heaps);
     NKP_COM(list, SetGraphicsRootSignature, d->root);
     NKP_COM(list, SetGraphicsRoot32BitConstants, 0, 4, place, 0);
     NKP_COM(list, IASetPrimitiveTopology,
@@ -50213,6 +55609,8 @@ nkp_d3d12_draw(struct nkp_card *card, const struct nkp_part *part)
         d->pipelines[d->is_in_memory][part->straight]);
     NKP_COM(d->current, SetGraphicsRootDescriptorTable, 1,
         nkp_d3d12_card_slot(d->views, d->view_step, index));
+    NKP_COM(d->current, SetGraphicsRootDescriptorTable, 2,
+        nkp_d3d12_card_slot(d->samplers, d->sampler_step, (UINT)part->sharp));
     NKP_COM(d->current, DrawIndexedInstanced, part->count, 1, part->first, 0,
         0);
 }
@@ -50264,6 +55662,7 @@ static const struct nkp_card_calls nkp_d3d12_calls = {
     nkp_d3d12_begin,
     nkp_d3d12_show,
     nkp_d3d12_add_texture,
+    nkp_d3d12_update_texture,
     nkp_d3d12_remove_texture,
     nkp_d3d12_find_texture,
     nkp_d3d12_start_view,
@@ -50280,7 +55679,7 @@ nkp_d3d12_open(HWND window)
     nkp_start_card(&d->card);
     if (nkp_d3d12_add_device(d) && nkp_d3d12_add_chain(d, window) &&
         nkp_d3d12_add_lists(d) && nkp_d3d12_add_heaps(d) &&
-        nkp_d3d12_add_root(d) && nkp_d3d12_add_pipelines(d)) return &d->card;
+        nkp_d3d12_add_samplers(d) && nkp_d3d12_add_root(d) && nkp_d3d12_add_pipelines(d)) return &d->card;
     nkp_d3d12_close(&d->card);
     return 0;
 }
@@ -50670,6 +56069,7 @@ struct nkp_vk_place {
     struct nkp_vk_buffer corners, order;
     VkDescriptorPool pool;
     VkImageView textures[NKP_VK_TEXTURES]; /* of this view */
+    int sharp[NKP_VK_TEXTURES]; /* and how each is read */
     VkDescriptorSet sets[NKP_VK_TEXTURES];
     int texture_count;
 };
@@ -50692,8 +56092,9 @@ struct nkp_vk {
     struct nkp_vk_place frames[NKP_VK_FRAMES];
     struct nkp_vk_place aside; /* for views that go into memory */
     struct nkp_vk_place upload; /* for textures */
+    struct nkp_vk_buffer upload_buffer; /* for pictures that change */
 
-    VkSampler sampler;
+    VkSampler samplers[2]; /* the second for sharp pictures */
     VkDescriptorSetLayout set_layout;
     VkPipelineLayout layout;
     /* of the program, of the interface over it, of a view for memory */
@@ -51304,13 +56705,15 @@ nkp_vk_add_layout(struct nkp_vk *v)
     sampler.addressModeU = sampler.addressModeV = sampler.addressModeW =
         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sampler.maxLod = 1000;
-    if (v->call.CreateSampler(v->device, &sampler, 0, &v->sampler) !=
+    if (v->call.CreateSampler(v->device, &sampler, 0, &v->samplers[0]) !=
+        VK_SUCCESS) return 0;
+    sampler.magFilter = VK_FILTER_NEAREST;
+    if (v->call.CreateSampler(v->device, &sampler, 0, &v->samplers[1]) !=
         VK_SUCCESS) return 0;
     memset(&texture, 0, sizeof(texture));
     texture.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     texture.descriptorCount = 1;
     texture.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    texture.pImmutableSamplers = &v->sampler;
     memset(&set, 0, sizeof(set));
     set.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     set.bindingCount = 1;
@@ -51598,11 +57001,13 @@ nkp_vk_close(struct nkp_card *card)
         f->DestroyFramebuffer(v->device, v->picture_target, 0);
         nkp_vk_remove_image(v, &v->picture);
         nkp_vk_remove_buffer(v, &v->copy);
+        nkp_vk_remove_buffer(v, &v->upload_buffer);
         for (i = 0; i < 4; ++i)
             f->DestroyPipeline(v->device, v->pipelines[i / 2][i % 2], 0);
         f->DestroyPipelineLayout(v->device, v->layout, 0);
         f->DestroyDescriptorSetLayout(v->device, v->set_layout, 0);
-        f->DestroySampler(v->device, v->sampler, 0);
+        f->DestroySampler(v->device, v->samplers[0], 0);
+        f->DestroySampler(v->device, v->samplers[1], 0);
         f->DestroyRenderPass(v->device, v->program_pass, 0);
         f->DestroyRenderPass(v->device, v->window_pass, 0);
         f->DestroyRenderPass(v->device, v->picture_pass, 0);
@@ -51713,35 +57118,44 @@ nkp_vk_begin(struct nkp_card *card, int width, int height)
 /* Puts one level after the other into the buffer. */
 static void
 nkp_vk_fill_levels(const struct nkp_vk_buffer *buffer, VkBufferImageCopy *copies,
-    int levels, nk_byte *level, int width, int height)
+    int levels, struct nkp_level *l)
 {
     nk_size offset = 0;
     int i;
     memset(copies, 0, sizeof(*copies) * (size_t)levels);
     for (i = 0; i < levels; ++i) {
-        const nk_size size = (nk_size)width * (nk_size)height * 4;
-        memcpy((char*)buffer->at + offset, level, size);
+        nk_size size;
+        if (i) nkp_next_level(l);
+        size = (nk_size)l->width * (nk_size)l->height * 4;
+        memcpy((char*)buffer->at + offset, l->pixels, size);
         copies[i].bufferOffset = offset;
         copies[i].imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         copies[i].imageSubresource.mipLevel = (uint32_t)i;
         copies[i].imageSubresource.layerCount = 1;
-        copies[i].imageExtent.width = (uint32_t)width;
-        copies[i].imageExtent.height = (uint32_t)height;
+        copies[i].imageExtent.width = (uint32_t)l->width;
+        copies[i].imageExtent.height = (uint32_t)l->height;
         copies[i].imageExtent.depth = 1;
         offset += size;
-        nkp_halve_level(level, &width, &height);
     }
 }
 
-static void
-nkp_vk_upload(const struct nkp_vk *v, const struct nkp_vk_buffer *buffer,
-    VkImage image, const VkBufferImageCopy *copies, int levels)
+/* Copies the levels into the buffer and from there into the image. Returns 0 and
+ * changes nothing without memory. */
+static int
+nkp_vk_upload(const struct nkp_vk *v, VkImage image, int is_new,
+    struct nkp_vk_buffer *buffer, const nk_byte *rgba, int width, int height,
+    int levels)
 {
-    static const struct nkp_vk_change to_write = {
+    static const struct nkp_vk_change to_write[2] = {{
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        0, VK_ACCESS_TRANSFER_WRITE_BIT, /* after the last one that reads it */
+        VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT
+    }, {
         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
         0, VK_ACCESS_TRANSFER_WRITE_BIT,
         VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT
-    };
+    }};
     static const struct nkp_vk_change to_read = {
         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -51749,12 +57163,22 @@ nkp_vk_upload(const struct nkp_vk *v, const struct nkp_vk_buffer *buffer,
         VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
     };
     const struct nkp_vk_place *place = &v->upload;
+    VkBufferImageCopy copies[NKP_VK_LEVELS];
+    struct nkp_level l;
+    /* all smaller copies together are a third as large as the picture; a long
+     * and narrow one needs up to as much again */
+    if (!nkp_vk_make_room(v, buffer, (nk_size)width * (nk_size)height *
+            (levels > 1 ? 8 : 4), VK_BUFFER_USAGE_TRANSFER_SRC_BIT) ||
+        !nkp_first_level(&l, rgba, width, height, levels)) return 0;
+    nkp_vk_fill_levels(buffer, copies, levels, &l);
+    free(l.room);
     nkp_vk_reopen(v, place);
-    nkp_vk_change_layout(v, place->commands, image, levels, &to_write);
+    nkp_vk_change_layout(v, place->commands, image, levels, &to_write[is_new]);
     v->call.CmdCopyBufferToImage(place->commands, buffer->buffer, image,
         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)levels, copies);
     nkp_vk_change_layout(v, place->commands, image, levels, &to_read);
     nkp_vk_send_and_wait(v, place);
+    return 1;
 }
 
 static nk_handle
@@ -51763,11 +57187,9 @@ nkp_vk_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
 {
     const struct nkp_vk *v = (struct nkp_vk*)card;
     const int levels = has_smaller ? nkp_count_levels(width, height) : 1;
-    VkBufferImageCopy copies[NKP_VK_LEVELS];
     VkPhysicalDeviceProperties about;
     struct nkp_vk_buffer buffer;
     struct nkp_vk_image *texture;
-    nk_byte *level;
     int ok;
     v->call.GetPhysicalDeviceProperties(v->device_card, &about);
     if (levels > NKP_VK_LEVELS ||
@@ -51776,23 +57198,28 @@ nkp_vk_add_texture(struct nkp_card *card, const nk_byte *rgba, int width,
         return nk_handle_ptr(0);
     memset(&buffer, 0, sizeof(buffer));
     texture = (struct nkp_vk_image*)calloc(1, sizeof(*texture));
-    level = nkp_copy_level(rgba, width, height);
-    /* all smaller copies together are a third as large as the picture; a long
-     * and narrow one needs up to as much again */
-    ok = texture && level && nkp_vk_make_room(v, &buffer, (nk_size)width *
-            (nk_size)height * 8, VK_BUFFER_USAGE_TRANSFER_SRC_BIT) &&
-        nkp_vk_add_image(v, texture, width, height, levels,
+    if (!texture) return nk_handle_ptr(0);
+    ok = nkp_vk_add_image(v, texture, width, height, levels,
             VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_SAMPLED_BIT |
-            VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-    if (ok) {
-        nkp_vk_fill_levels(&buffer, copies, levels, level, width, height);
-        nkp_vk_upload(v, &buffer, texture->image, copies, levels);
-    }
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT) &&
+        nkp_vk_upload(v, texture->image, 1, &buffer, rgba, width, height, levels);
     nkp_vk_remove_buffer(v, &buffer);
-    free(level);
     if (ok) return nk_handle_ptr(texture);
+    nkp_vk_remove_image(v, texture);
     free(texture);
     return nk_handle_ptr(0);
+}
+
+/* The queue does one thing after the other, so what is drawn already keeps the old
+ * pixels. The buffer stays for the next time. */
+static int
+nkp_vk_update_texture(struct nkp_card *card, nk_handle texture, const nk_byte *rgba,
+    int width, int height, int with_smaller)
+{
+    struct nkp_vk *v = (struct nkp_vk*)card;
+    return nkp_vk_upload(v, ((struct nkp_vk_image*)texture.ptr)->image, 0,
+        &v->upload_buffer, rgba, width, height,
+        with_smaller ? nkp_count_levels(width, height) : 1);
 }
 
 static void
@@ -51904,14 +57331,15 @@ nkp_vk_start_view(struct nkp_card *card, const struct nkp_view *view,
 /* What tells the shader about the texture; it is made if it is new in this
  * view. */
 static VkDescriptorSet
-nkp_vk_find_set(const struct nkp_vk *v, VkImageView texture)
+nkp_vk_find_set(const struct nkp_vk *v, VkImageView texture, int sharp)
 {
     struct nkp_vk_place *place = v->place;
     VkDescriptorSetAllocateInfo form;
     VkDescriptorImageInfo image;
     VkWriteDescriptorSet write;
     int i = place->texture_count;
-    while (i > 0 && place->textures[i-1] != texture) --i;
+    while (i > 0 && (place->textures[i-1] != texture ||
+        place->sharp[i-1] != sharp)) --i;
     if (i > 0) return place->sets[i-1];
     i = place->texture_count;
     if (i == NKP_VK_TEXTURES) return VK_NULL_HANDLE;
@@ -51923,6 +57351,7 @@ nkp_vk_find_set(const struct nkp_vk *v, VkImageView texture)
     if (v->call.AllocateDescriptorSets(v->device, &form, &place->sets[i]) !=
         VK_SUCCESS) return VK_NULL_HANDLE;
     memset(&image, 0, sizeof(image));
+    image.sampler = v->samplers[sharp];
     image.imageView = texture;
     image.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     memset(&write, 0, sizeof(write));
@@ -51933,6 +57362,7 @@ nkp_vk_find_set(const struct nkp_vk *v, VkImageView texture)
     write.pImageInfo = &image;
     v->call.UpdateDescriptorSets(v->device, 1, &write, 0, 0);
     place->textures[i] = texture;
+    place->sharp[i] = sharp;
     place->texture_count = i + 1;
     return place->sets[i];
 }
@@ -51948,7 +57378,7 @@ nkp_vk_draw(struct nkp_card *card, const struct nkp_part *part)
     if (rfb_is_empty(b)) return;
     set = nkp_vk_find_set(v, part->straight ?
         (VkImageView)(nk_size)part->texture.ptr :
-        ((const struct nkp_vk_image*)part->texture.ptr)->view);
+        ((const struct nkp_vk_image*)part->texture.ptr)->view, part->sharp);
     if (!set) return;
     box.offset.x = b.x0;
     box.offset.y = b.y0;
@@ -52011,6 +57441,7 @@ static const struct nkp_card_calls nkp_vk_calls = {
     nkp_vk_begin,
     nkp_vk_show,
     nkp_vk_add_texture,
+    nkp_vk_update_texture,
     nkp_vk_remove_texture,
     nkp_vk_find_texture,
     nkp_vk_start_view,
@@ -52082,21 +57513,349 @@ nk_system_wait_vulkan(struct nk_system *p)
 #endif
 
 
+/*
+ * neuklear_system_fonts.h - reads the fonts of a window from files.
+ * neuklear_system.h includes this file itself, it is not meant to be included by
+ * programs. The letters are made in neuklear_software.h.
+ */
+
+/* The entry without a path; *file has what nk_system_free() releases. */
+static int
+nkp_read_font(const struct nk_system_font *from, struct nk_software_font *to,
+    void **file)
+{
+    to->ttf = from->ttf;
+    to->size = from->size;
+    to->height = from->height;
+    to->range = from->range;
+    to->joins = from->joins;
+    to->down = from->down;
+    if (from->ttf || !from->path) return 1;
+    *file = nk_system_read_file(from->path, &to->size);
+    to->ttf = *file;
+    return *file != 0;
+}
+
+NK_API int
+nk_system_set_fonts(struct nk_system *p, const struct nk_system_font *fonts,
+    int count)
+{
+    struct nk_software_font *list;
+    void **files;
+    int ok, i;
+    if (!p || !fonts || count < 1) return 0;
+    list = (struct nk_software_font*)calloc((size_t)count, sizeof(*list));
+    files = (void**)calloc((size_t)count, sizeof(*files));
+    ok = list && files;
+    for (i = 0; ok && i < count; ++i)
+        ok = nkp_read_font(&fonts[i], &list[i], &files[i]);
+    if (ok) ok = p->renderer->call->set_fonts(p->renderer, p->gui, list, count);
+    for (i = 0; files && i < count; ++i) nk_system_free(files[i]);
+    free(files);
+    free(list);
+    return ok;
+}
+
 NK_API int
 nk_system_set_font(struct nk_system *p, const char *path, float height)
 {
-    void *ttf;
-    nk_size size;
-    int ok;
-    if (!p) return 0;
-    if (!path) return p->renderer->call->set_font(p->renderer, p->gui, 0, 0,
-        height);
-    ttf = nk_system_read_file(path, &size);
-    if (!ttf) return 0;
-    ok = p->renderer->call->set_font(p->renderer, p->gui, ttf, size, height);
-    nk_system_free(ttf);
-    return ok;
+    struct nk_system_font font;
+    memset(&font, 0, sizeof(font));
+    font.path = path;
+    font.height = height;
+    return nk_system_set_fonts(p, &font, 1);
 }
+
+NK_API const struct nk_user_font*
+nk_system_get_font(const struct nk_system *p, int place)
+{
+    return p ? nk_software_get_font(p->gui, place) : 0;
+}
+
+
+NK_API int
+nk_system_copy_look(struct nk_system *to, const struct nk_system *from)
+{
+    if (!to || !from || !nk_software_share_fonts(to->gui, from->gui)) return 0;
+    nk_style_copy(&to->gui->ctx, &from->gui->ctx);
+    return 1;
+}
+
+NK_API struct nk_system*
+nk_system_open_owned(struct nk_system *owner, const char *title, int width,
+    int height, nk_bool blocks)
+{
+    struct nkp_wish wish;
+    struct nk_system *p;
+    if (!owner) return 0;
+    memset(&wish, 0, sizeof(wish));
+    wish.open = nkp_processor_open;
+    wish.owner = owner;
+    wish.blocks = blocks;
+    p = nkp_open(title, width, height, &wish);
+    if (!p) return 0;
+    if (nk_software_share_images(p->gui, owner->gui)) nkp_family(p)->gui = p->gui;
+    nk_system_copy_look(p, owner);
+    return p;
+}
+
+/*
+ * neuklear_system_ask.h - a finished window with a question or a message.
+ * neuklear_system.h includes this file itself, it is not meant to be included by
+ * programs.
+ */
+
+/* Its look: that of the owner without what the owner has pushed for a moment, for
+ * the question may come between two buttons of different colours. */
+#define NKP_TAKE_BACK(stack) \
+    for (i = from->stacks.stack.head; i-- > 0;) { \
+        const char *at = (const char*)from->stacks.stack.elements[i].address; \
+        const char *style = (const char*)&from->style; \
+        if (at < style || at >= style + sizeof(from->style)) continue; \
+        memcpy((char*)&to->style + (at - style), \
+            &from->stacks.stack.elements[i].old_value, \
+            sizeof(from->stacks.stack.elements[i].old_value)); \
+    }
+static void
+nkp_take_back_style(struct nk_context *to, const struct nk_context *from)
+{
+    int i;
+    NKP_TAKE_BACK(style_items)
+    NKP_TAKE_BACK(floats)
+    NKP_TAKE_BACK(vectors)
+    NKP_TAKE_BACK(flags)
+    NKP_TAKE_BACK(colors)
+}
+#undef NKP_TAKE_BACK
+
+struct nkp_question {
+    const char *text;
+    const char *const *buttons;
+    int count;
+    float button_width, button_height;
+    double held; /* the key that has asked is still down: until this time, or 0 */
+};
+
+/* The lines of the text, one paragraph under the other. Without a context to draw in
+ * it only counts their height. The widest one is as wide as "widest". */
+static float
+nkp_ask_text(const struct nk_context *look, struct nk_context *ctx,
+    const char *text, float width, float *widest)
+{
+    const struct nk_user_font *f = look->style.font;
+    float all = 0;
+    for (;;) {
+        const int len = (int)strcspn(text, "\n");
+        const float height = len ? nk_text_wrap_height(look, text, len, width) :
+            f->height;
+        if (ctx) {
+            nk_layout_row_dynamic(ctx, height, 1);
+            nk_text_wrap(ctx, text, len);
+        }
+        if (widest) *widest = NK_MAX(*widest, f->width(f->userdata, f->height, text,
+            len) + 2 * look->style.text.padding.x + 1);
+        all += height;
+        if (!text[len]) return all;
+        text += len + 1;
+    }
+}
+
+static void
+nkp_ask_set_look(struct nk_context *ctx)
+{
+    struct nk_style_window *style = &ctx->style.window;
+    const float line = ctx->style.font->height;
+    style->padding = nk_vec2(line, line);
+    style->spacing = nk_vec2(line / 2, line);
+    style->group_padding = nk_vec2(0, 0);
+}
+
+static const enum nk_scans nkp_answers[] = {NK_SCAN_ENTER, NK_SCAN_PAD_ENTER,
+    NK_SCAN_ESCAPE};
+
+/* The size of the window, with the font that the question will have. */
+static void
+nkp_ask_measure(struct nk_context *ctx, const struct nk_user_font *f,
+    struct nkp_question *q, int *wide, int *high)
+{
+    const struct nk_user_font *pushed = ctx->style.font;
+    const float line = f->height;
+    float width = 0, buttons, height;
+    int i;
+    ctx->style.font = f;
+    q->button_width = 6 * line;
+    for (i = 0; i < q->count; ++i)
+        q->button_width = NK_MAX(q->button_width, 2 * line + f->width(f->userdata,
+            f->height, q->buttons[i], nk_strlen(q->buttons[i])));
+    q->button_height = 2 * line;
+    buttons = (float)q->count * (q->button_width + line / 2);
+    nkp_ask_text(ctx, 0, q->text, 1000 * line, &width);
+    width = NK_MAX(NK_CLAMP(16 * line, width, 34 * line), buttons);
+    height = NK_MIN(nkp_ask_text(ctx, 0, q->text, width, 0), 24 * line);
+    ctx->style.font = pushed;
+    *wide = rfb_int(width + 2 * line) + 1;
+    *high = rfb_int(height + 3 * line + q->button_height) + 2;
+}
+
+static struct nk_system*
+nkp_ask_open(struct nk_system *owner, const char *title, struct nkp_question *q)
+{
+    struct nk_context *ctx = &owner->gui->ctx;
+    struct nk_system *p;
+    nk_bool held[3];
+    int i, width, height;
+    /* before it is opened: then the owner lets go of all keys */
+    for (i = 0; i < 3; ++i) {
+        held[i] = ctx->input.keyboard.scans[nkp_answers[i]].down;
+        if (held[i]) q->held = 1;
+    }
+    nkp_ask_measure(ctx, nk_system_get_font(owner, 0), q, &width, &height);
+    p = nk_system_open_owned(owner, title, width, height, nk_true);
+    if (!p) return 0;
+    nkp_take_back_style(&p->gui->ctx, ctx);
+    p->gui->ctx.style.font = nk_system_get_font(p, 0);
+    for (i = 0; i < 3; ++i)
+        p->gui->ctx.input.keyboard.scans[nkp_answers[i]].down = held[i];
+    if (q->held > 0) q->held = nk_system_time() + 1;
+    return p;
+}
+
+/* A font that is there without the program, for the built-in one has only the letters
+ * of English. Without any of them that one stays. */
+static void
+nkp_ask_find_font(struct nk_software_context *gui)
+{
+    static const char *const paths[] = {
+#if defined(_WIN32)
+        "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/tahoma.ttf",
+        "C:/Windows/Fonts/arial.ttf"
+#elif defined(__APPLE__)
+        "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf"
+#else
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf"
+#endif
+    };
+    struct nk_software_font font;
+    int i, found = 0;
+    memset(&font, 0, sizeof(font));
+    font.height = 18;
+    font.range = nk_font_cyrillic_glyph_ranges(); /* English and accents too */
+    for (i = 0; i < (int)NK_LEN(paths) && !found; ++i) {
+        void *file = nk_system_read_file(paths[i], &font.size);
+        font.ttf = file;
+        found = file && nk_software_set_fonts(gui, &font, 1);
+        nk_system_free(file);
+    }
+}
+
+/* Without an owner: an error before the program has a window. */
+static struct nk_system*
+nkp_ask_open_alone(const char *title, struct nkp_question *q)
+{
+    static const struct nk_software_pl format = {4, 16, 8, 0, 24, 0, 0, 0, 0};
+    nk_uint pixel = 0; /* the size is known only with a font */
+    struct nk_software_context *look = nk_software_init(&pixel, 0, 1, 1, 4, format);
+    struct nk_system *p;
+    int width, height;
+    if (!look) return 0;
+    nkp_ask_find_font(look);
+    nkp_ask_measure(&look->ctx, nk_software_get_font(look, 0), q, &width, &height);
+    p = nk_system_open(title, width, height);
+    if (p) nk_software_share_fonts(p->gui, look);
+    nk_software_shutdown(look);
+    return p;
+}
+
+/* The key that has asked repeats while it is held, but it is no answer. Whoever gets
+ * its end, it is over when it has not repeated for a second. */
+static void
+nkp_ask_leave_out_held(struct nk_context *ctx, struct nkp_question *q)
+{
+    const struct nk_keyboard *k = &ctx->input.keyboard;
+    const double now = nk_system_time();
+    int i, down = 0;
+    if (q->held <= 0) return;
+    for (i = 0; i < 3; ++i) down |= k->scans[nkp_answers[i]].down;
+    if (k->keys[NK_KEY_ENTER].clicked || k->keys[NK_KEY_TEXT_RESET_MODE].clicked)
+        q->held = now + 1;
+    if (!down || now >= q->held) {
+        q->held = 0;
+        return;
+    }
+    ctx->focus.press = ctx->focus.confirm = ctx->focus.cancel = nk_false;
+}
+
+/* One frame. Returns the number of the answer, -1 without one. */
+static int
+nkp_ask_show(struct nk_system *p, struct nkp_question *q)
+{
+    struct nk_context *ctx = &p->gui->ctx;
+    const struct nk_vec2 spacing = ctx->style.window.spacing;
+    int answer = -1, i, width, height;
+    if (!nk_system_begin_frame(p)) answer = q->count - 1;
+    nkp_ask_leave_out_held(ctx, q);
+    nk_system_get_size(p, &width, &height);
+    if (nk_begin(ctx, "Question", nk_rect(0, 0, (float)width, (float)height),
+        NK_WINDOW_BACKGROUND | NK_WINDOW_NO_SCROLLBAR)) {
+        const float room = nk_layout_free_height(ctx, 1, q->button_height);
+        float wide = (float)width - 2 * ctx->style.window.padding.x;
+        const int fits = nkp_ask_text(ctx, 0, q->text, wide, 0) <= room;
+        nk_layout_row_dynamic(ctx, room, 1);
+        ctx->style.window.spacing = nk_vec2(0, 0);
+        if (nk_group_begin(ctx, "Text", fits ? NK_WINDOW_NO_SCROLLBAR : 0)) {
+            if (!fits) wide -= ctx->style.window.scrollbar_size.x;
+            nkp_ask_text(ctx, ctx, q->text, wide, 0);
+            nk_group_end(ctx);
+        }
+        ctx->style.window.spacing = spacing;
+
+        nk_focus_default(ctx, nk_id(ctx, "#first"));
+        nk_layout_row_template_begin(ctx, q->button_height);
+        nk_layout_row_template_push_dynamic(ctx);
+        for (i = 0; i < q->count; ++i)
+            nk_layout_row_template_push_static(ctx, q->button_width);
+        nk_layout_row_template_end(ctx);
+        nk_spacing(ctx, 1);
+        for (i = 0; i < q->count; ++i) {
+            if (!i) nk_id_next(ctx, "#first");
+            if (nk_button_label(ctx, q->buttons[i])) answer = i;
+        }
+        if (nk_cancel(ctx)) answer = q->count - 1;
+    }
+    nk_end(ctx);
+    nk_system_end_frame(p, ctx->style.window.background);
+    return answer;
+}
+
+NK_API int
+nk_system_ask(struct nk_system *owner, const char *title, const char *text,
+    const char *const *buttons, int count)
+{
+    struct nkp_question q;
+    struct nk_system *p;
+    int answer = -1;
+    if (!text || !buttons || count < 1 ||
+        count >= NK_MAX_LAYOUT_ROW_TEMPLATE_COLUMNS) return -1;
+    memset(&q, 0, sizeof(q));
+    q.text = text;
+    q.buttons = buttons;
+    q.count = count;
+    title = title ? title : "";
+    p = owner ? nkp_ask_open(owner, title, &q) : nkp_ask_open_alone(title, &q);
+    if (!p) return -1;
+    nkp_ask_set_look(&p->gui->ctx);
+    while (answer < 0) answer = nkp_ask_show(p, &q);
+    nk_system_close(p);
+    return answer;
+}
+
 
 NK_API struct nk_image
 nk_system_add_image(struct nk_system *p, const void *rgba, int width,
@@ -52105,6 +57864,21 @@ nk_system_add_image(struct nk_system *p, const void *rgba, int width,
     if (!p) return nk_image_id(0);
     return p->renderer->call->add_image(p->renderer, p->gui, rgba, width,
         height);
+}
+
+/* The renderers with a card see by the number of the picture that it has changed. */
+NK_API int
+nk_system_update_image(struct nk_system *p, struct nk_image image, const void *rgba,
+    int x, int y, int width, int height)
+{
+    return p ? nk_software_update_image(p->gui, image, rgba, x, y, width, height) : 0;
+}
+
+/* The renderers with a card ask the picture whenever they draw it. */
+NK_API void
+nk_system_sharpen_image(struct nk_system *p, struct nk_image image, nk_bool sharp)
+{
+    if (p) nk_software_sharpen_image(p->gui, image, sharp);
 }
 
 NK_API void

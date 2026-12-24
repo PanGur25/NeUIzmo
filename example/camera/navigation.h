@@ -25,26 +25,18 @@ static float direction(const struct nk_input *in, enum nk_scans more, enum nk_sc
     return (float)(nk_input_is_scan_down(in, more) - nk_input_is_scan_down(in, less));
 }
 
-/* Neuklear hides the pointer and puts it back after every movement, as in its number fields */
-static void hide_pointer(struct nk_context *ctx, int hide)
-{
-    struct nk_mouse *mouse = &ctx->input.mouse;
-    mouse->grab = mouse->grabbed = (unsigned char)hide;
-    mouse->ungrab = (unsigned char)!hide;
-}
-
 /* over: the mouse is on the view. height: of the view, pixels */
 static void navigate(struct nk_context *ctx, navigation *n, camera *c, int over, float wheel, float height)
 {
     const struct nk_input *in = &ctx->input;
     struct nk_vec2 move = in->mouse.delta;
-    int shift = nk_input_is_key_down(in, NK_KEY_SHIFT), flew = n->fly;
+    int shift = nk_input_is_key_down(in, NK_KEY_SHIFT);
 
     if (nk_input_is_mouse_pressed(in, NK_BUTTON_MIDDLE)) n->orbit = over;
     if (nk_input_is_mouse_pressed(in, NK_BUTTON_RIGHT)) n->fly = over;
     if (!nk_input_is_mouse_down(in, NK_BUTTON_MIDDLE)) n->orbit = 0;
     if (!nk_input_is_mouse_down(in, NK_BUTTON_RIGHT)) n->fly = 0;
-    if (n->fly != flew) hide_pointer(ctx, n->fly);
+    if (n->fly) nk_hold_mouse(ctx);
 
     if (n->fly) {
         float step = n->speed * (shift ? 4 : 1) * NK_MIN(ctx->delta_time_seconds, 0.1f);

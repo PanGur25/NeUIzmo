@@ -4,6 +4,17 @@
 
 Для чого потрібен кожен елемент. Як користуватися ним у коді, описано на початку його заголовка.
 
+Часова шкала та редактори беруть кольори зі стилю. Таблиця стилю може змінити кожен з них в окремому блоці:
+
+```
+module curve_editor {
+    point_border  #4080ff
+}
+```
+
+Назви блоків: `sequencer`, `curve_editor`, `vector_editor` і `node_editor`. Їхні значення перелічено в
+[Neuklear](https://github.com/PanGur25/Neuklear/blob/main/resource/styles/README.md#programs-and-modules) (англійською).
+
 ## Гізмо
 
 Рухає, обертає й масштабує об'єкти: `winzigizmo_transform` або матрицю 4x4. Саме гізмо – це

@@ -23,8 +23,11 @@
 build.bat
 ```
 
-З'явиться `build\neuizmo.exe`. Прикладу потрібен OpenGL 3.3. Його вигляд – текстовий файл
-`build\styles\renaissance.txt`, його можна змінити.
+З'явиться `build\neuizmo.exe`. Прикладу потрібен OpenGL 3.3. Його вигляд – таблиця стилю
+`build\styles\renaissance.nks`, текстовий файл, який можна змінити. Мову стилів описано в
+[Neuklear](https://github.com/PanGur25/Neuklear/blob/main/resource/styles/README.uk.md).
+
+`debug\test.bat` збирає й запускає тест прикладу. Вікна він не відкриває.
 
 | Клавіша | Що робить |
 |---|---|
@@ -45,6 +48,7 @@ build.bat
 |---|---|
 | `src` | Міст між Winzigizmo і Neuklear |
 | `example` | Приклад: сцена, камера, малювання через OpenGL, панелі |
+| `debug` | Тест прикладу |
 | `_Documents` | Опис елементів |
 | `libs` | Готові копії Neuklear і Winzigizmo, див. [libs/README.md](libs/README.md) |
 

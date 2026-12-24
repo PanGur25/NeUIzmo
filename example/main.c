@@ -46,6 +46,13 @@ static void shortcuts(const struct nk_context *ctx, settings *s)
     if (nk_input_is_scan_pressed(in, NK_SCAN_L)) s->mode = !s->mode;
 }
 
+/* Shows why the example cannot start */
+static void complain(const char *text)
+{
+    static const char *const buttons[] = { "Close" };
+    if (nk_system_ask(NULL, "NeUIzmo", text, buttons, 1) < 0) fprintf(stderr, "%s\n", text);
+}
+
 int main(void)
 {
     static winzigizmo g;
@@ -59,17 +66,18 @@ int main(void)
     struct nk_context *ctx;
     struct nk_system *p = nk_system_open_gl("NeUIzmo", 1280, 800, 3, 3);
     if (!p) {
-        fprintf(stderr, "There is no OpenGL 3.3 here.\n");
+        complain("There is no OpenGL 3.3 here.");
         return EXIT_FAILURE;
     }
     if (!render_create(&render) || !render_grid_create(&grid, &render)) {
         nk_system_close(p);
+        complain("The scene cannot be drawn with this OpenGL.");
         return EXIT_FAILURE;
     }
     ctx = nk_system_context(p);
     settings_reset(&s);
     if (!nk_system_set_font(p, NULL, 17)) fprintf(stderr, "cannot use the font\n"); /* the built in one */
-    if (!load_style(ctx, "renaissance")) fprintf(stderr, "cannot load styles/renaissance.txt\n");
+    if (!load_style(ctx, "renaissance")) fprintf(stderr, "cannot load styles/renaissance.nks\n");
 
     winzigizmo_init(&g);
     reset_scene();

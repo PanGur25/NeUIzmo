@@ -4,6 +4,18 @@
 
 What each widget is for. How to use it in code is described at the beginning of its header.
 
+The sequencer and the editors take their colors from the style. A style sheet can change each of them in a block of its
+own:
+
+```
+module curve_editor {
+    point_border  #4080ff
+}
+```
+
+The blocks are `sequencer`, `curve_editor`, `vector_editor` and `node_editor`, their values are listed in
+[Neuklear](https://github.com/PanGur25/Neuklear/blob/main/resource/styles/README.md#programs-and-modules).
+
 ## Gizmo
 
 Moves, rotates and scales objects, as `winzigizmo_transform` or as a 4x4 matrix. The gizmo itself is

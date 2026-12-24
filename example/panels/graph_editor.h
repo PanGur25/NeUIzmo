@@ -92,7 +92,7 @@ static void draw_graph_editor(struct nk_context *ctx, graph_editor *o, struct nk
         program.userdata = o;
         nk_layout_row_dynamic(ctx, 26, 1);
         if (nk_button_label(ctx, "Fit all nodes")) nk_node_editor_fit(&o->graph);
-        nk_layout_row_dynamic(ctx, NK_MAX(nk_window_get_content_region(ctx).h - 45, 60), 1);
+        nk_layout_row_dynamic(ctx, NK_MAX(nk_layout_free_height(ctx, 0, 0), 60), 1);
         if (nk_group_begin(ctx, "graph", NK_WINDOW_NO_SCROLLBAR)) {
             nk_node_editor_show(ctx, &o->graph, &program);
             nk_group_end(ctx);
